@@ -8,6 +8,7 @@ export const diningMenus = {
   restaurant: {
     salad: {name:'Willow garden bowl', icon:'🥗', description:'Greens and cherry tomatoes', style:'fork'},
     toast: {name:'Roasted tomato toast', icon:'🍅', description:'Sourdough with roasted tomatoes', style:'hands'},
+    alfredo: {name:'Alfredo pasta', icon:'🍝', description:'Fettuccine tossed in a creamy Parmesan sauce', style:'fork'},
     tart: {name:'Lemon tart', icon:'🥧', description:'Lemon custard and a buttery crust', style:'fork'}
   }
 };

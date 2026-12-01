@@ -89,6 +89,7 @@ export function buildDiningRoom({scene,box,cyl,sphere,mesh,avatar}, id, venue, o
   const servings = new Map();
   const slots = new Map();
   let delivery, trayDish;
+  const pastaCream = 0xffdfa0;
 
   function foodModel(item,parent) {
     const food = group(parent);
@@ -112,6 +113,22 @@ export function buildDiningRoom({scene,box,cyl,sphere,mesh,avatar}, id, venue, o
         leaf.rotation.y = i*2.4;
       }
       for (const [x,z] of [[-.055,0],[.055,-.048],[0,.069]]) sphere(.032,0xc4573d,x,.059,z,food);
+    } else if (item==='alfredo') {
+      for (let i=0;i<9;i++) {
+        const ribbon = new T.PlaneGeometry(.022,.22,1,18);
+        const points = ribbon.attributes.position;
+        for (let j=0;j<points.count;j++) {
+          const along = points.getY(j);
+          const fold = along*56+i*.7;
+          points.setXYZ(j,points.getX(j)+Math.sin(fold)*.026,Math.cos(fold)*.012,-along);
+        }
+        ribbon.computeVertexNormals();
+        const noodle = mesh(ribbon,i%2?pastaCream:0xffe8b8,0,.025+i*.006,0,food);
+        noodle.rotation.y = i*2.4;
+      }
+      for (const [x,z] of [[-.038,-.025],[.032,.029],[.019,-.052]]) {
+        sphere(.009,0x658b42,x,.084,z,food).scale.y = .4;
+      }
     } else {
       const lemon = item==='tart';
       box(.18,.1,.155,lemon?0xb37c4b:0x5a3627,0,.052,0,food,.015);
@@ -139,7 +156,8 @@ export function buildDiningRoom({scene,box,cyl,sphere,mesh,avatar}, id, venue, o
     }
     box(.025,.018,.15,0xc3cacf,0,0,-.024,held,.007);
     for (const tooth of [-.017,0,.017]) box(.008,.012,.044,0xc3cacf,tooth,.004,-.114,held);
-    held.userData.food = sphere(.026,item==='salad'?0x879855:item==='tart'?0xe6b742:0x694133,0,.021,-.115,held);
+    const biteColors = {salad:0x879855,tart:0xe6b742,alfredo:pastaCream};
+    held.userData.food = sphere(.026,biteColors[item] ?? 0x694133,0,.021,-.115,held);
     return held;
   }
 
