@@ -33,7 +33,8 @@ sun.position.set(-35,50,15);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048
 Object.assign(sun.shadow.camera,{left:-65,right:65,top:65,bottom:-65,far:155});
 sun.shadow.normalBias=.027;sun.shadow.bias=-.0001;scene.add(sun);
 const pmrem=new T.PMREMGenerator(renderer),roomEnvironment=new RoomEnvironment();scene.environment=pmrem.fromScene(roomEnvironment,.04).texture;scene.environmentIntensity=.32;roomEnvironment.dispose();pmrem.dispose();
-const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));const ao=new SSAOPass(scene,camera,innerWidth,innerHeight);ao.kernelRadius=12;ao.minDistance=.005;ao.maxDistance=.12;composer.addPass(ao);composer.addPass(new OutputPass());let highQuality=false;
+const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));const ao=new SSAOPass(scene,camera,innerWidth,innerHeight);ao.kernelRadius=12;ao.minDistance=.005;ao.maxDistance=.12;composer.addPass(ao);composer.addPass(new OutputPass());
+let graphicsPreset='balanced', movieRendering=false, lastMovieDraw=0;
 const sky=makeSky(scene);
 
 
@@ -426,12 +427,19 @@ function interact() {
 }
 
 export function quality(preset) {
-  highQuality=preset==='high';
+  graphicsPreset=preset;
+  applyGraphics();
+}
+
+function applyGraphics() {
+  const preset=movieRendering?'low':graphicsPreset;
   vegetation.quality(preset);
   sky.cloudDetail.value=preset==='high'?5:preset==='low'?3:4;
   renderer.setPixelRatio(Math.min(devicePixelRatio,preset==='low'?1:preset==='high'?2:1.5));
-  renderer.shadowMap.enabled=preset!=='low';
-  renderer.setSize($('#world').clientWidth,$('#world').clientHeight);
+  renderer.shadowMap.enabled=graphicsPreset!=='low';
+  // The theater normally has a fixed camera and dim light. Reuse its shadow map during playback.
+  renderer.shadowMap.autoUpdate=!movieRendering;
+  renderer.shadowMap.needsUpdate=true;
 }
 
 export function watch(value) {
@@ -671,6 +679,12 @@ function frame(time) {
   if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) playBand(parkSongAt().beat,dt,seconds);
   const venue=currentVenue();
   const cinema=venue==='cinema';
+  const movie=cinema && screen.material.map?.isVideoTexture===true;
+  if (movie!==movieRendering) {
+    movieRendering=movie;
+    lastMovieDraw=0;
+    applyGraphics();
+  }
   if (immersive && !cinema) watch(false);
   document.body.classList.toggle('in-cinema',cinema);
   document.body.classList.toggle('cinema-expanded',immersive);
@@ -704,7 +718,13 @@ function frame(time) {
     }
     $('#interaction').textContent=hint;
   }
-  if (highQuality) composer.render();
+  if (movieRendering) {
+    // Keep input and room updates responsive while capping 3D draws at 30 fps.
+    const interval=1000/30;
+    if (time-lastMovieDraw<interval-1) return;
+    lastMovieDraw=time;
+  }
+  if (!movieRendering && graphicsPreset==='high') composer.render();
   else renderer.render(scene,camera);
 }
 camera.position.set(-16,3.5,13);
@@ -715,7 +735,7 @@ window.somewhereDiagnostics=()=>({
   cinemaExpanded:immersive, goal, cafe:diningRooms.cafe.getState(),restaurant:diningRooms.restaurant.getState(),
   board:boardPieces.map(({cross,ring})=>cross.visible?'X':ring.visible?'O':null),seatCount:seats.length, venue:currentVenue(),
   seats:seats.map(seat=>({...seat})), blocked:blocked(me.position.x,me.position.z),
-  screenVideo:screen.material.map?.isVideoTexture===true, drawCalls:renderer.info.render.calls
+  screenVideo:screen.material.map?.isVideoTexture===true, movieRendering, drawCalls:renderer.info.render.calls
 });
 
 export function resetSession() {
@@ -739,14 +759,40 @@ const cinemaPoster = screen.material;
 let cinemaVideoMaterial;
 let cinemaVideoSize;
 
+class CinemaTexture extends T.Texture {
+  constructor(video) {
+    super(video);
+    this.isVideoTexture=true;
+    this.minFilter=this.magFilter=T.LinearFilter;
+    this.generateMipmaps=false;
+    this.colorSpace=T.SRGBColorSpace;
+    this.needsUpdate=true;
+    if (video.requestVideoFrameCallback && video.cancelVideoFrameCallback) {
+      const nextFrame=()=>{
+        this.needsUpdate=true;
+        this.frameRequest=video.requestVideoFrameCallback(nextFrame);
+      };
+      this.frameRequest=video.requestVideoFrameCallback(nextFrame);
+    }
+  }
+
+  update() {
+    if (this.frameRequest===undefined && this.image.readyState>=2) this.needsUpdate=true;
+  }
+
+  dispose() {
+    if (this.frameRequest!==undefined) this.image.cancelVideoFrameCallback(this.frameRequest);
+    super.dispose();
+  }
+}
+
 export function showCinemaVideo(video) {
   const size = video.videoWidth + 'x' + video.videoHeight;
   if (!cinemaVideoMaterial || cinemaVideoSize !== size) {
     cinemaVideoMaterial?.map.dispose();
     cinemaVideoMaterial?.dispose();
     cinemaVideoSize = size;
-    const texture = new T.VideoTexture(video);
-    texture.colorSpace = T.SRGBColorSpace;
+    const texture = new CinemaTexture(video);
     cinemaVideoMaterial = new T.MeshBasicMaterial({map:texture, toneMapped:false});
   }
   const aspect = video.videoWidth / video.videoHeight;
@@ -758,4 +804,7 @@ export function showCinemaVideo(video) {
 export function clearVideoTexture() {
   screen.material = cinemaPoster;
   screen.scale.set(1,.65,1);
+  cinemaVideoMaterial?.map.dispose();
+  cinemaVideoMaterial?.dispose();
+  cinemaVideoMaterial=null;
 }

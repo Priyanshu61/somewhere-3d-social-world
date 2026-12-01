@@ -1,6 +1,6 @@
 import './voice.js';
 import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=live-movie';
-import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=live-movie';
+import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=steady-cinema';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';

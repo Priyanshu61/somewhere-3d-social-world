@@ -1,5 +1,12 @@
 const signalType = 'cinema-live';
 const ice = {iceServers:[{urls:'stun:stun.l.google.com:19302'}]};
+const movieProfiles = [
+  {height:240, width:426, bitrate:220_000},
+  {height:360, width:640, bitrate:480_000},
+  {height:480, width:854, bitrate:850_000},
+  {height:720, width:1280, bitrate:1_550_000}
+];
+const startProfile = 2;
 const validId = value => typeof value==='string' && /^[0-9a-f-]{36}$/.test(value);
 export const canBroadcastMovie = video => typeof RTCPeerConnection==='function' &&
   typeof (video.captureStream || video.mozCaptureStream)==='function';
@@ -35,6 +42,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
 
   function close(peer) {
     clearTimeout(peer.timer);
+    clearTimeout(peer.qualityTimer);
     peer.pc.close();
   }
   function dropHost(id,reason) {
@@ -86,6 +94,62 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     else if (hostPeers.get(peer.id)===peer) dropHost(peer.id,'network');
   }
 
+  function encoding(profileIndex) {
+    const profile = movieProfiles[profileIndex];
+    return {
+      maxBitrate:profile.bitrate,
+      maxFramerate:30,
+      scaleResolutionDownBy:Math.max(1,video.videoWidth/profile.width,video.videoHeight/profile.height)
+    };
+  }
+
+  async function setProfile(peer,index) {
+    const sender = peer.senders.video;
+    const parameters = sender.getParameters();
+    if (!parameters.encodings.length) return;
+    Object.assign(parameters.encodings[0],encoding(index));
+    parameters.degradationPreference = 'maintain-framerate';
+    await sender.setParameters(parameters);
+    peer.profile = index;
+  }
+
+  async function updateQuality(peer) {
+    if (hostPeers.get(peer.id)!==peer || peer.pc.connectionState!=='connected') return;
+    try {
+      if (video.paused || video.seeking || video.readyState<3) {
+        peer.pressure = peer.headroom = 0;
+        return;
+      }
+      const reports = await peer.pc.getStats();
+      const outbound = [...reports.values()].find(report=>report.type==='outbound-rtp' && report.kind==='video');
+      const pair = reports.get(reports.get(outbound?.transportId)?.selectedCandidatePairId);
+      const available = pair?.availableOutgoingBitrate;
+      const estimated = Number.isFinite(available) && available>0;
+      const current = movieProfiles[peer.profile];
+      const next = movieProfiles[peer.profile+1];
+      const limited = outbound?.qualityLimitationReason;
+      const busy = limited==='cpu' || (estimated ? available<current.bitrate+75_000 : limited==='bandwidth');
+      peer.pressure = busy ? peer.pressure+1 : 0;
+      const healthy = !busy && limited!=='bandwidth' && estimated && next && available>next.bitrate*1.35;
+      peer.headroom = healthy ? peer.headroom+1 : 0;
+      if (peer.pressure>=2 && peer.profile>0) {
+        const budget = estimated ? available*.85-75_000 : movieProfiles[peer.profile-1].bitrate;
+        const lower = movieProfiles.slice(0,peer.profile).findLastIndex(profile=>profile.bitrate<=budget);
+        await setProfile(peer,Math.max(0,lower));
+        peer.pressure = peer.headroom = 0;
+      } else if (peer.headroom>=4) {
+        await setProfile(peer,peer.profile+1);
+        peer.pressure = peer.headroom = 0;
+      }
+    } catch {
+      // Browser congestion control continues if this browser cannot change a profile.
+    } finally {
+      if (hostPeers.get(peer.id)===peer && peer.pc.connectionState==='connected') {
+        peer.qualityTimer = setTimeout(()=>updateQuality(peer),1500);
+      }
+    }
+  }
+
   function monitor(peer) {
     const {pc} = peer;
     peer.timer = setTimeout(()=>fail(peer),25_000);
@@ -93,10 +157,19 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
       if (pc.connectionState==='failed') fail(peer);
       if (pc.connectionState==='disconnected') {
         clearTimeout(peer.timer);
+        clearTimeout(peer.qualityTimer);
         peer.timer = setTimeout(()=>fail(peer),12_000);
       }
       if (pc.connectionState==='connected') {
         clearTimeout(peer.timer);
+        if (peer.senders) {
+          clearTimeout(peer.qualityTimer);
+          setProfile(peer,peer.profile).catch(()=>{}).finally(()=>{
+            if (hostPeers.get(peer.id)===peer && pc.connectionState==='connected') {
+              peer.qualityTimer = setTimeout(()=>updateQuality(peer),1500);
+            }
+          });
+        }
         if (viewer===peer) {
           note = 'Connected. The host controls play, pause, and seeking.';
           render();
@@ -116,11 +189,20 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     } catch {
       return leave(false,'Could not start the live connection in this browser.');
     }
-    const stream = new MediaStream();
-    peer.pc.ontrack = ({track})=>{
+    const ungrouped = new MediaStream();
+    let shown = false;
+    peer.pc.ontrack = ({track,receiver,streams})=>{
       if (viewer!==peer) return;
-      stream.addTrack(track);
-      if (track.kind==='video') showStream(stream,offer.title);
+      try {
+        if ('jitterBufferTarget' in receiver) receiver.jitterBufferTarget = 160;
+      } catch {}
+      // The sender groups both tracks so browsers can keep picture and sound aligned.
+      const stream = streams[0] || ungrouped;
+      if (!streams.length) ungrouped.addTrack(track);
+      if (!shown && track.kind==='video') {
+        shown = true;
+        showStream(stream,offer.title);
+      }
     };
     note = 'Connecting to the host…';
     render();
@@ -141,8 +223,16 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     if (captured) return;
     captured = (video.captureStream || video.mozCaptureStream).call(video);
     captureController = new AbortController();
-    const refresh = ()=>{for (const peer of hostPeers.values()) setTracks(peer).catch(()=>fail(peer));};
+    const refresh = ()=>{
+      for (const track of captured.getVideoTracks()) {
+        if ('contentHint' in track) track.contentHint = 'motion';
+      }
+      for (const peer of hostPeers.values()) setTracks(peer).catch(()=>fail(peer));
+    };
     for (const event of ['addtrack','removetrack']) captured.addEventListener(event,refresh,{signal:captureController.signal});
+    for (const track of captured.getVideoTracks()) {
+      if ('contentHint' in track) track.contentHint = 'motion';
+    }
   }
 
   async function startViewer(data,id) {
@@ -154,12 +244,12 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     monitor(peer);
     render();
     try {
-      peer.senders = {};
-      peer.senders.video = peer.pc.addTransceiver('video',{direction:'sendonly',sendEncodings:[{
-        maxBitrate:2_500_000, scaleResolutionDownBy:Math.max(1,video.videoWidth/1280,video.videoHeight/720)
-      }]}).sender;
-      peer.senders.audio = peer.pc.addTransceiver('audio',{direction:'sendonly'}).sender;
       capture();
+      Object.assign(peer,{profile:startProfile,pressure:0,headroom:0});
+      peer.senders = {};
+      const options = {direction:'sendonly',streams:[captured]};
+      peer.senders.video = peer.pc.addTransceiver('video',{...options,sendEncodings:[encoding(startProfile)]}).sender;
+      peer.senders.audio = peer.pc.addTransceiver('audio',options).sender;
       await setTracks(peer);
       await peer.pc.setLocalDescription(await peer.pc.createOffer());
       if (!await send(peer,'offer',{description:peer.pc.localDescription.toJSON()})) fail(peer);
