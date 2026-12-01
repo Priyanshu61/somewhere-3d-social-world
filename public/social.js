@@ -1,6 +1,6 @@
 import './voice.js';
 import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=live-movie';
-import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=steady-cinema';
+import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-recovery';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
@@ -229,9 +229,17 @@ function togglePlaybackControls() {
 }
 $('#view').onclick=world.reset;$('#wave').onclick=()=>{world.speech('👋 Hello!');world.wave();send({type:'wave'})};$('#maptoggle').onclick=()=>togglePanel('map');$('#chattoggle').onclick=()=>togglePanel('chat');$('#playertoggle').onclick=togglePlaybackControls;$('#mediatoggle').onclick=openMenu;$('#closemedia').onclick=()=>{$('#activity').hidden=true;document.activeElement.blur()};$('#quality').onchange=e=>world.quality(e.target.value);$('#screenview').onclick=()=>{world.watch();$('#activity').hidden=true};$('#cinemaMax').onclick=()=>{world.watch();document.activeElement.blur()};
 let pendingMedia=null, appliedMedia=null, guestAudio=true, lastHardSync=0, seekRevision=0, wantsTap=false;
+let candidateLiveId=null;
 const cinemaStream = createCinemaStream({
   client, video:media, inCinema:()=>world.mediaVenue()==='cinema',
-  showStream, detachStream
+  showStream, detachStream,
+  onFirstFrame:()=>{$('#activity').hidden = true;},
+  onStatus:message=>{$('#playbackstatus').textContent = message;},
+  onTimeout:message=>{
+    $('#playbackstatus').textContent = message;
+    if (world.mediaVenue()==='cinema') openMenu();
+    toast(message);
+  }
 });
 
 function showStream(stream,title) {
@@ -245,7 +253,6 @@ function showStream(stream,title) {
   media.muted = !guestAudio;
   media.srcObject = stream;
   $('#nowplaying').textContent = title;
-  $('#activity').hidden = true;
   playLive();
 }
 
@@ -309,6 +316,7 @@ function allowedURL(value) {
 
 function resetMedia() {
   pendingMedia = appliedMedia = currentMedia = null;
+  candidateLiveId = null;
   guestAudio = true;
   wantsTap = false;
   media.muted = false;
@@ -326,11 +334,11 @@ function loadMedia(url, kind='video', title='Shared media', fileId=null) {
   if (guest) return toast('The room host chooses shared media.');
   if (!allowedURL(url)) return toast('Use a secure, direct media URL.');
   if (!fileId) clearFileOffer();
-  const liveId = kind==='video' && fileId && canBroadcastMovie(media) ? fileId : null;
-  cinemaStream.setHostMovie(liveId);
-  if (kind==='video' && fileId && !liveId) toast('To stream this movie to friends, open Somewhere in Chrome or Edge.');
+  candidateLiveId = kind==='video' && fileId && canBroadcastMovie(media) ? fileId : null;
+  cinemaStream.setHostMovie(null);
+  if (kind==='video' && fileId && !candidateLiveId) toast('To stream this movie to friends, open Somewhere in Chrome or Edge.');
   window.dispatchEvent(new Event('media-selected'));
-  currentMedia = {url:new URL(url,location.href).href, kind, title, liveId};
+  currentMedia = {url:new URL(url,location.href).href, kind, title, liveId:null};
   world.clearVideoTexture();
   normalSpeed();
   media.muted = true;
@@ -347,8 +355,10 @@ function loadMedia(url, kind='video', title='Shared media', fileId=null) {
 
 function sendSnapshot() {
   if (guest || !currentMedia || !client.connected) return;
+  const playback = media.ended ? 'ended' : media.seeking ? 'seeking' :
+    media.paused ? 'paused' : media.readyState<2 ? 'buffering' : 'playing';
   send({type:'media-state', ...currentMedia, url:sharedURL(currentMedia.url), time:media.currentTime,
-    paused:media.paused, loop:media.loop, seek:seekRevision, revision:++mediaRevision, session:mediaSession});
+    playback, paused:media.paused, loop:media.loop, seek:seekRevision, revision:++mediaRevision, session:mediaSession});
 }
 
 function receiveMedia(data) {
@@ -357,17 +367,23 @@ function receiveMedia(data) {
       (!data.url.startsWith('file:') && !allowedURL(data.url))) return;
   if (pendingMedia?.session === data.session && data.revision <= pendingMedia.revision) return;
   pendingMedia = data;
+  const playback = ['paused','playing','seeking','buffering','ended'].includes(data.playback) ?
+    data.playback : data.paused ? 'paused' : 'playing';
   cinemaStream.setOffer(data.kind==='video' && typeof data.liveId==='string' && data.url==='file:'+data.liveId &&
     /^[0-9a-f-]{36}$/.test(data.liveId) ? data.liveId : null,
-    String(data.title || 'the movie').slice(0,160));
+    titleForMovie(data),playback);
   applyMedia();
+}
+
+function titleForMovie(data) {
+  return String(data.title || 'Shared media').slice(0,160);
 }
 
 function applyMedia() {
   const data = pendingMedia;
   if (!guest || !data) return;
   const url = resolveMedia(data.url);
-  const title = String(data.title || 'Shared media').slice(0, 160);
+  const title = titleForMovie(data);
   if (!inMediaHall(data.kind)) {
     media.pause();
     $('#playbackstatus').textContent = hallMessage(data.kind);
@@ -443,6 +459,12 @@ function projectMovie() {
   if (currentMedia?.kind === 'video' && media.videoWidth) world.showCinemaVideo(media);
 }
 media.addEventListener('loadeddata',projectMovie);
+media.addEventListener('loadeddata',()=>{
+  if (guest || !candidateLiveId || !currentMedia || !media.videoWidth || media.currentSrc!==currentMedia.url) return;
+  currentMedia.liveId = candidateLiveId;
+  cinemaStream.setHostMovie(candidateLiveId);
+  sendSnapshot();
+});
 media.addEventListener('resize',projectMovie);
 window.addEventListener('local-media-ready',e=>loadMedia(e.detail.url,e.detail.kind,e.detail.title,e.detail.id));
 window.addEventListener('local-media-received',e=>{
@@ -455,7 +477,7 @@ media.addEventListener('play',()=>{
   if (!currentMedia || !inMediaHall(currentMedia.kind)) media.pause();
   else sendSnapshot();
 });
-for (const event of ['pause','ended']) media.addEventListener(event,sendSnapshot);
+for (const event of ['pause','ended','seeking','waiting','playing']) media.addEventListener(event,sendSnapshot);
 media.addEventListener('seeked',()=>{
   if (!guest && currentMedia) {
     seekRevision++;
@@ -463,11 +485,15 @@ media.addEventListener('seeked',()=>{
   }
 });
 setInterval(sendSnapshot,2000);
-media.onwaiting=()=>$('#playbackstatus').textContent='Buffering…';
-media.onplaying=()=>$('#playbackstatus').textContent=currentMedia?.live?'Live from your host':
-  currentMedia?.kind==='audio'?'Music playing · together':'Playing on the theater screen';
+media.onwaiting=()=>{
+  if (!cinemaStream.watching) $('#playbackstatus').textContent='Buffering…';
+};
+media.onplaying=()=>{
+  if (!cinemaStream.watching) $('#playbackstatus').textContent=currentMedia?.kind==='audio' ?
+    'Music playing · together' : 'Playing on the theater screen';
+};
 media.onpause=()=>{
-  if(currentMedia)$('#playbackstatus').textContent=inMediaHall(currentMedia.kind)?'Paused':hallMessage(currentMedia.kind);
+  if(currentMedia && !cinemaStream.watching)$('#playbackstatus').textContent=inMediaHall(currentMedia.kind)?'Paused':hallMessage(currentMedia.kind);
 };
 media.onerror=()=>{
   if (!currentMedia) return;
