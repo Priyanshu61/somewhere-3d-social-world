@@ -718,13 +718,15 @@ function frame(time) {
     }
     $('#interaction').textContent=hint;
   }
-  if (movieRendering) {
-    // Keep input and room updates responsive while capping 3D draws at 30 fps.
-    const interval=1000/30;
+  const waitingForMovie=cinema && !keys.size && $('#media').paused &&
+    document.body.classList.contains('movie-transfer-active');
+  if (movieRendering || waitingForMovie) {
+    // Let a paused cinema spend more time transferring the movie while room updates continue.
+    const interval=1000/(waitingForMovie?12:30);
     if (time-lastMovieDraw<interval-1) return;
     lastMovieDraw=time;
   }
-  if (!movieRendering && graphicsPreset==='high') composer.render();
+  if (!movieRendering && !waitingForMovie && graphicsPreset==='high') composer.render();
   else renderer.render(scene,camera);
 }
 camera.position.set(-16,3.5,13);

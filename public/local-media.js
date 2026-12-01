@@ -1,6 +1,6 @@
 import {client} from './rooms.js';
 import {mediaVenue} from './world-v3.js';
-import {createCinemaDownload} from './cinema-download.js?v=faster-buffer';
+import {createCinemaDownload} from './cinema-download.js?v=buffer-graphics';
 import {canStoreFullMovie,openMovieDestination,removeAbandonedMovies} from './cinema-storage.js';
 
 const TRANSFER_LIMIT = 50 * 1024 * 1024;
@@ -80,6 +80,7 @@ const cinemaDownload = createCinemaDownload({
   client,
   inCinema:()=>mediaVenue()==='cinema',
   openDestination:openMovieDestination,
+  onTransferChange:active=>document.body.classList.toggle('movie-transfer-active',active),
   onProgress(bytes,total) {
     if (!bytes) return;
     const now = performance.now();

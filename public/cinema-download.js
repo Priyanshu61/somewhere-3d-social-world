@@ -27,13 +27,14 @@ function readControl(value) {
   return control;
 }
 
-export function createCinemaDownload({client,inCinema,onProgress,openDestination,onComplete,onError}) {
+export function createCinemaDownload({client,inCinema,onProgress,openDestination,onComplete,onError,onTransferChange=()=>{}}) {
   let source = null;
   let outgoing = null;
   let incoming = null;
 
   const isHost = () => !!client.user && client.room?.hostId===client.user.id;
   const activeRoom = peer => client.connected && client.room?.id===peer.room;
+  const updateTransfer = () => onTransferChange(!!(incoming || outgoing));
 
   function signal(peer,action,extra={}) {
     if (!activeRoom(peer)) return Promise.resolve(false);
@@ -74,6 +75,7 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
     const peer = incoming;
     if (!peer) return;
     incoming = null;
+    updateTransfer();
     if (announce && peer.requested) signal(peer,'cancel');
     peer.controller.abort();
     closePeer(peer);
@@ -85,6 +87,7 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
     const peer = outgoing;
     if (!peer) return;
     outgoing = null;
+    updateTransfer();
     if (reason) signal(peer,'end',{reason});
     closePeer(peer);
   }
@@ -213,6 +216,7 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
       if (peer.closed) return;
       signal(peer,'saved');
       incoming = null;
+      updateTransfer();
       closePeer(peer);
     } catch (error) {
       if (!peer.closed) peer.fail(error?.message || 'Could not finish saving the movie.');
@@ -292,6 +296,7 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
     let peer;
     try {
       peer = incoming = makePeer(details,message=>{if (incoming===peer) endIncoming(message);});
+      updateTransfer();
       peer.destination = await openDestination(offer,peer.link);
       if (peer.closed) {
         abortDestination(peer);
@@ -337,6 +342,7 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
       peer = outgoing = makePeer({...details,source,sent:0,acked:0},()=>{
         if (outgoing===peer) endOutgoing('network');
       });
+      updateTransfer();
       offerToViewer(peer);
       arm(peer,connectTimeout,'The viewer could not connect to the host.');
       await peer.pc.setLocalDescription(await peer.pc.createOffer());
