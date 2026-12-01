@@ -26,9 +26,9 @@ If you enjoy the project, star the repository and share the [live app](https://s
 
 ## Media sharing
 
-In the theater, open **Activities → Browse audio / video files** to play a video up to 10 GB (10,000,000,000 bytes). Use a format your browser supports, such as MP4 with H.264 or WebM. For movies above 50 MB, each guest opens **Activities → Choose my copy of the movie** and selects the same file from their own device. The app compares the size and three small samples, then follows the host’s play, pause, and seek controls. Large movies play from the device and are never uploaded or relayed. Direct HTTPS links remain available.
+Inside Moonlight Cinema, open **Activities → Browse video files** to play a movie up to 10 GB (10,000,000,000 bytes). Use a format your browser supports, such as MP4 with H.264 or WebM. For movies above 50 MB, each guest opens **Activities → Choose my copy of the movie** and selects the same file from their own device. The app compares the size and three small samples, then follows the host’s play, pause, and seek controls. Large movies play from the device and are never uploaded or relayed. Direct HTTPS links remain available.
 
-For audio and video files up to 50 MB (50 MiB), guests can click **Receive shared file** to receive encrypted chunks, verify the file hash, and join playback. The host must remain connected during transfer. Playback stays at 1×, and each listener controls their own audio volume.
+Inside the Listening Lounge, open **Activities → Browse audio files** for music. Guests can receive files up to 50 MB (50 MiB) in the corresponding hall. Playback pauses when you exit the hall. If the host leaves, they can resume playback after returning. Playback stays at 1×, and each listener controls their own audio volume.
 
 Guests choose a nickname and enter without a password or email. Social sign-in is deferred.
 

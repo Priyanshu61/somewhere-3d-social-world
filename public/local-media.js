@@ -1,4 +1,5 @@
 import {client} from './rooms.js';
+import {mediaVenue} from './world-v3.js';
 
 const TRANSFER_LIMIT = 50 * 1024 * 1024;
 const MOVIE_LIMIT = 10_000_000_000;
@@ -15,8 +16,8 @@ const queued = new Set();
 const panel = document.createElement('section');
 panel.id = 'filePanel';
 panel.innerHTML = `
-  <h3>Your music &amp; movies</h3>
-  <p id="fileHelp">Play movies up to 10 GB. For large movies, everyone chooses their own copy of the same file and follows the host’s playback. Files up to 50 MB can still be sent in the room.</p>
+  <h3 id="fileHeading">Play from your device</h3>
+  <p id="fileHelp"></p>
   <label for="localMedia">Choose a file from your device</label>
   <label id="browseMedia" for="localMedia" class="primary" tabindex="0" role="button">Browse audio / video files</label>
   <p id="pickerHelp">You can also drop an audio or video file here, or use the file chooser below.</p>
@@ -29,6 +30,10 @@ const browse = panel.querySelector('#browseMedia');
 const label = panel.querySelector('label[for="localMedia"]');
 const accept = panel.querySelector('#acceptMedia');
 const status = panel.querySelector('#fileProgress');
+const help = panel.querySelector('#fileHelp');
+const heading = panel.querySelector('#fileHeading');
+const audioFiles = 'audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac';
+const movieFiles = 'video/*,.mp4,.webm,.mov';
 const isHost = () => !!client.user && client.room?.hostId === client.user.id;
 const digest = async bytes => Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)),
   b => b.toString(16).padStart(2, '0')).join('');
@@ -41,10 +46,19 @@ function movieFingerprint(file) {
 }
 
 function updatePicker() {
-  const matching = !isHost() && offer?.localCopy;
+  const venue = mediaVenue();
+  const matching = !isHost() && offer?.localCopy && venue === 'cinema';
+  panel.hidden = !venue;
+  heading.textContent = venue === 'cinema' ? 'Play a movie from your device' : 'Play music from your device';
+  help.textContent = venue === 'cinema' ?
+    'Movies up to 10 GB. For movies over 50 MB, everyone opens their own copy of the same file.' :
+    'Audio files up to 50 MB. Friends can receive the file here.';
+  input.accept = venue === 'cinema' ? movieFiles : audioFiles;
   label.textContent = matching ? 'Choose your copy of ' + offer.name :
     isHost() ? 'Choose a file from your device' : 'Shared playback is controlled by your room host';
-  browse.textContent = matching ? 'Choose my copy of the movie' : 'Browse audio / video files';
+  browse.textContent = matching ? 'Choose my copy of the movie' : venue === 'cinema' ? 'Browse video files' : 'Browse audio files';
+  accept.hidden = !offer || !!offer.localCopy || selectedFile?.id === offer.id ||
+    venue !== (offer.mime.startsWith('video/') ? 'cinema' : 'music');
 }
 
 browse.onkeydown = event => {
@@ -119,9 +133,14 @@ async function selectFile(file) {
   }
   const mime = /^(audio|video)\//.test(file.type) ? file.type : types[file.name.split('.').pop().toLowerCase()];
   const video = mime?.startsWith('video/');
+  const venue = video ? 'cinema' : 'music';
   const localCopy = file.size > TRANSFER_LIMIT;
   if (!mime || !file.size || file.size > MOVIE_LIMIT || (localCopy && !video)) {
     status.textContent = 'Choose a video up to 10 GB or an audio file up to 50 MB.';
+    return;
+  }
+  if (mediaVenue() !== venue) {
+    status.textContent = video ? 'Choose movies inside Moonlight Cinema.' : 'Choose music inside the Listening Lounge.';
     return;
   }
   if (!document.querySelector('#media').canPlayType(mime)) {
@@ -137,6 +156,10 @@ async function selectFile(file) {
   try {
     const hash = localCopy ? await movieFingerprint(file) : await digest(await blob.arrayBuffer());
     if (attempt !== selection || client.room?.id !== room || (!host && offer !== movieOffer)) return;
+    if (mediaVenue() !== venue) {
+      status.textContent = 'Return to the hall and select the file again.';
+      return;
+    }
     if (!host) {
       if (hash !== movieOffer.hash) {
         status.textContent = 'This file doesn’t match. Choose the same movie file as the host.';
@@ -166,6 +189,7 @@ function interruptTransfer(message) {
 
 accept.onclick = async () => {
   if (!offer || offer.localCopy || incoming) return;
+  if (mediaVenue() !== (offer.mime.startsWith('video/') ? 'cinema' : 'music')) return;
   const transfer = incoming = {...offer, parts:[], sizeReceived:0, index:0};
   accept.disabled = true;
   status.textContent = 'Waiting for the host to send the file…';
@@ -183,14 +207,14 @@ function handleOffer(data) {
   offer = {id, size, mime, hash, localCopy, name:String(data.name).slice(0, 160)};
   incoming = null;
   updatePicker();
-  accept.hidden = !!localCopy;
   accept.disabled = false;
   accept.textContent = 'Receive ' + offer.name;
   status.textContent = localCopy ? 'Choose your copy of the movie to join synchronized playback.' :
     'Shared file: ' + (size / 1048576).toFixed(1) + ' MB. Choose Receive to play it.';
+  const hall = mime.startsWith('video/') ? 'Moonlight Cinema' : 'the Listening Lounge';
   window.dispatchEvent(new CustomEvent('notice', {detail:localCopy ?
-    'Your host opened a large movie. Choose your copy in Activities.' :
-    'Your host shared a file. Open Activities and choose Receive.'}));
+    'Your host opened a movie. In Moonlight Cinema, choose your copy from Activities.' :
+    'Your host shared a file. Open Activities in ' + hall + ' to receive it.'}));
 }
 
 function sendFile(to, id) {
@@ -267,7 +291,9 @@ function reset() {
 window.addEventListener('room-left', reset);
 window.addEventListener('room-ready', reset);
 window.addEventListener('room-roster', updatePicker);
+window.addEventListener('media-venue-change', updatePicker);
 window.addEventListener('room-connected', () => { if (isHost()) announce(); });
 window.addEventListener('room-disconnected', () => {
   if (incoming) interruptTransfer('Transfer interrupted. Reconnect and try Receive again.');
 });
+updatePicker();

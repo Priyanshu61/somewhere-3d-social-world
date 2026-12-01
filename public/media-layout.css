@@ -3,6 +3,7 @@
 #localMedia{display:block;box-sizing:border-box;max-width:100%;width:100%;font-size:12px;padding:8px;background:white;color:#254c3e;border:1px solid #b7ceb8;border-radius:8px}
 #localMedia::file-selector-button{padding:10px;border:0;border-radius:6px;background:#356f57;color:white;cursor:pointer;margin-right:8px}
 #fileProgress{overflow-wrap:anywhere}
+body:not([data-media-venue="cinema"]):not([data-media-venue="music"]) #playerPanel{display:none!important}
 /* Reserve a separate chat area; ResizeObserver refits the 3D screen to the remaining space. */
 .cinema-expanded.cinema-chat-visible #world{width:calc(100% - 340px)!important;height:100dvh!important;right:340px!important}
 .cinema-expanded.cinema-chat-visible #chatPanel{left:auto!important;right:0!important;top:0!important;bottom:70px!important;width:340px!important;height:calc(100dvh - 70px)!important;max-height:none!important;max-width:none!important;min-height:0!important;border-radius:0;opacity:1;resize:none}
