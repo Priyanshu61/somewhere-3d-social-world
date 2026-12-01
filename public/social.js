@@ -1,10 +1,10 @@
 import './voice.js';
-import {resolveMedia,sharedURL} from './local-media.js?v=native-file-picker-2';
+import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=10gb-cinema';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
 const $=s=>document.querySelector(s),media=$('#media');
-let guest=false,name='You',room=null,applying=false,mediaRevision=0,currentMedia=null,toastTimer;
+let guest=false,name='You',room=null,mediaRevision=0,currentMedia=null,toastTimer;
 const mediaSession=crypto.randomUUID(),lastMoves=new Map(),reservations=new Map();
 function normalSpeed(){if(media.defaultPlaybackRate!==1)media.defaultPlaybackRate=1;if(media.playbackRate!==1)media.playbackRate=1;}
 media.addEventListener('ratechange',normalSpeed);media.addEventListener('loadstart',normalSpeed);media.addEventListener('play',normalSpeed);media.addEventListener('loadedmetadata',normalSpeed);media.addEventListener('seeking',normalSpeed);normalSpeed();
@@ -15,10 +15,10 @@ function message(t,n,mine,id){$('.welcome')?.remove();const e=document.createEle
 $('#chat').onsubmit=e=>{e.preventDefault();const text=$('#message').value.trim();if(!text)return;if(!client.connected){toast('Join a room before sending a message.');return}message(text,name,true);send({type:'chat',text});$('#message').value=''};
 $('#profile').onclick=()=>$('#settings').showModal();
 window.addEventListener('account-ready',e=>{name=e.detail.name;$('#myname').textContent=name});
-window.addEventListener('room-ready',e=>{room=e.detail;guest=room.hostId!==client.user.id;world.resetSession();lastMoves.clear();reservations.clear();world.setRole(!guest);$('#messages').replaceChildren();$('#roomlabel').textContent=room.name;$('#hostlabel').textContent=guest?'Your host selects shared playback. Volume is yours.':'You control shared playback for this room.';$('#playpause').textContent=guest?'Mute my audio':'Play / pause';$('#seek').disabled=guest;media.pause();currentMedia=null;receivedRevision=-1;receivedSession='';});
+window.addEventListener('room-ready',e=>{room=e.detail;guest=room.hostId!==client.user.id;world.resetSession();lastMoves.clear();reservations.clear();world.setRole(!guest);$('#messages').replaceChildren();$('#roomlabel').textContent=room.name;$('#hostlabel').textContent=guest?'Your host selects shared playback. Volume is yours.':'You control shared playback for this room.';$('#playpause').textContent=guest?'Mute my audio':'Play / pause';$('#seek').disabled=guest;resetMedia();});
 window.addEventListener('room-connected',()=>{$('#connection').textContent='Connected · end-to-end encrypted';send({type:'hello'});send({type:'move',...world.getState()});if(!guest)sendSnapshot()});
 window.addEventListener('room-disconnected',()=>{$('#connection').textContent='Disconnected · retrying';world.disconnect();lastMoves.clear();reservations.clear()});
-window.addEventListener('room-left',()=>{world.resetSession();room=null;lastMoves.clear();reservations.clear();media.pause();currentMedia=null;$('#messages').replaceChildren();$('#people').textContent='1 / 10 here';$('#connection').textContent='Choose a private room'});
+window.addEventListener('room-left',()=>{world.resetSession();room=null;lastMoves.clear();reservations.clear();resetMedia();$('#messages').replaceChildren();$('#people').textContent='1 / 10 here';$('#connection').textContent='Choose a private room'});
 window.addEventListener('room-roster',e=>{room=e.detail;const online=new Set(room.members.filter(m=>m.online).map(m=>m.id));for(const id of lastMoves.keys())if(!online.has(id)){world.disconnect(id);lastMoves.delete(id);reservations.delete(id)}$('#people').textContent=online.size+' / 10 here';});
 window.addEventListener('room-data',e=>receive(e.detail.data,e.detail.from));
 function receive(d,id){
@@ -33,17 +33,161 @@ function receive(d,id){
  if(d.type==='taxi-request'&&!guest)world.takeTaxi(d.id);
  if(d.type==='taxi-state'&&fromHost)world.receiveRide(d.ride);
  if(d.type==='boarded'&&!guest)toast(member.name+' boarded the taxi.');
- if(d.type==='media-state'&&fromHost)receiveMedia(d).catch(()=>toast('Could not load shared media.'));
+ if(d.type==='media-state'&&fromHost)receiveMedia(d);
  if(d.type==='order'&&typeof d.item==='string')message('Ordered '+d.item.slice(0,50),member.name,false,id);
 }
 function openMenu(id){$('#activity').hidden=false;$('#venueTitle').textContent=world.destinations[id]?.name||'Shared activities';$('#foodmenu').hidden=!['cafe','restaurant'].includes(id);$('#filmsection').hidden=id!=='cinema';$('#musicsection').hidden=id==='cinema';$('#activity').focus()}
 let lastMove='',lastMoveAt=0;window.addEventListener('world-send',e=>{if(e.detail.type==='move'){const now=performance.now(),value=JSON.stringify(e.detail);if(now-lastMoveAt<200||value===lastMove&&now-lastMoveAt<8000)return;lastMove=value;lastMoveAt=now;}send(e.detail)});window.addEventListener('notice',e=>toast(e.detail));window.addEventListener('venue-menu',e=>openMenu(e.detail));window.addEventListener('arrive',e=>{$('#placetitle').textContent=world.destinations[e.detail].name});
 $('#view').onclick=world.reset;$('#wave').onclick=()=>{world.speech('👋 Hello!');world.wave();send({type:'wave'})};$('#maptoggle').onclick=()=>togglePanel('map');$('#chattoggle').onclick=()=>togglePanel('chat');$('#playertoggle').onclick=()=>togglePanel('player');$('#mediatoggle').onclick=()=>openMenu(window.somewhereDiagnostics().venue||'cinema');$('#closemedia').onclick=()=>{$('#activity').hidden=true;document.activeElement.blur()};$('#quality').onchange=e=>world.quality(e.target.value);$('#screenview').onclick=()=>{world.watch();$('#activity').hidden=true};$('#cinemaMax').onclick=()=>{world.watch();document.activeElement.blur()};
-function allowedURL(s){try{if(s?.startsWith('blob:'))return s.startsWith('blob:'+location.origin+'/');return new URL(s,location.href).protocol==='https:'||new URL(s,location.href).origin===location.origin}catch{return false}}function loadMedia(url,kind='video',title='Shared media'){if(guest){toast('The room host chooses shared media.');return}if(!allowedURL(url)){toast('Use a secure, direct media URL.');return}window.dispatchEvent(new Event('media-selected'));currentMedia={url:new URL(url,location.href).href,kind,title};normalSpeed();media.src=currentMedia.url;media.loop=url.includes('bunny-demo')||kind==='audio';media.load();$('#nowplaying').textContent=title;$('#activity').hidden=true;media.play().catch(()=>toast('Press Play to allow audio on this browser.'));sendSnapshot()}
-function sendSnapshot(){if(guest||!currentMedia)return;send({type:'media-state',...currentMedia,url:sharedURL(currentMedia.url),time:media.currentTime,paused:media.paused,loop:media.loop,revision:++mediaRevision,session:mediaSession})}let receivedRevision=-1,receivedSession='',pendingMedia=null,guestAudio=true,lastHardSync=0,lastPaused=true;
-async function receiveMedia(d){pendingMedia=d;const url=resolveMedia(d.url);if(!url)return;if(d.session!==receivedSession){receivedRevision=-1;receivedSession=d.session;lastHardSync=0;}if(!allowedURL(url)||!Number.isFinite(d.time)||!Number.isFinite(d.revision)||d.revision<=receivedRevision)return;receivedRevision=d.revision;const revision=d.revision,changed=media.src!==url;applying=true;try{media.loop=!!d.loop;if(changed){window.dispatchEvent(new Event('media-selected'));currentMedia={url,kind:d.kind,title:d.title};normalSpeed();media.src=url;media.load();await new Promise(resolve=>{if(media.readyState)resolve();else{media.addEventListener('loadedmetadata',resolve,{once:true});setTimeout(resolve,8000)}})}if(receivedRevision!==revision)return;$('#nowplaying').textContent=String(d.title||'Shared media').slice(0,80);const delay=0;let target=Math.max(0,d.time+delay);if(media.loop&&Number.isFinite(media.duration)&&media.duration>0)target%=media.duration;const drift=target-media.currentTime;if(media.readyState){if(changed||d.paused!==lastPaused||(Math.abs(drift)>2.5&&performance.now()-lastHardSync>10000)){media.currentTime=target;lastHardSync=performance.now();media.playbackRate=1}else normalSpeed()}lastPaused=!!d.paused;media.muted=!guestAudio;if(d.paused){if(!media.paused)media.pause()}else if(media.paused)await media.play().catch(()=>{guestAudio=false;$('#playpause').textContent='Enable audio';$('#playbackstatus').textContent='Tap Enable audio to join playback';});}finally{applying=false}}
-window.addEventListener('local-media-ready',e=>loadMedia(e.detail.url,e.detail.kind,e.detail.title));window.addEventListener('local-media-received',()=>{receivedRevision=-1;if(pendingMedia)receiveMedia(pendingMedia)});
-['play','pause','seeked'].forEach(ev=>media.addEventListener(ev,()=>{if(!applying&&!guest)sendSnapshot()}));setInterval(()=>{if(!guest&&client.connected&&currentMedia)sendSnapshot()},2000);media.onwaiting=()=>$('#playbackstatus').textContent='Buffering…';media.onplaying=()=>$('#playbackstatus').textContent=currentMedia?.kind==='audio'?'Music playing · together':'Playing on the theater screen';media.onpause=()=>$('#playbackstatus').textContent='Paused';media.onerror=()=>{$('#playbackstatus').textContent='Cannot load media';toast('Media unavailable. Use a direct video URL with cross-origin playback allowed.');};$('#playpause').onclick=()=>{if(guest){guestAudio=!guestAudio;media.muted=!guestAudio;$('#playpause').textContent=guestAudio?'Mute my audio':'Enable audio';if(guestAudio&&pendingMedia&&!pendingMedia.paused&&media.paused)media.play().catch(()=>toast('Your browser could not start playback.'));return}if(!media.src){toast('Choose a film or music first.');return}if(media.paused)media.play().catch(()=>toast('Playback could not start.'));else media.pause()};$('#playpause').textContent=guest?'Enable audio':'Play / pause';$('#volume').oninput=e=>media.volume=Number(e.target.value);$('#seek').oninput=e=>{if(!guest&&Number.isFinite(media.duration))media.currentTime=media.duration*Number(e.target.value)/100};$('#seek').disabled=!!guest;media.ontimeupdate=()=>{if(Number.isFinite(media.duration))$('#seek').value=media.currentTime/media.duration*100};$('#demoMovie').onclick=()=>loadMedia('./assets/bunny-demo.mp4','video','Big Buck Bunny · 10-second preview');$('#demoMusic').onclick=()=>loadMedia('./assets/evening.wav','audio','Evening in Somewhere · original ambient loop');$('#mediaform').onsubmit=e=>{e.preventDefault();loadMedia($('#mediaurl').value,'video','Your selected film')};
+let pendingMedia=null, appliedMedia=null, guestAudio=true, lastHardSync=0, seekRevision=0, wantsTap=false;
+
+function allowedURL(value) {
+  try {
+    const url = new URL(value, location.href);
+    if (url.protocol === 'blob:') return url.origin === location.origin;
+    return url.protocol === 'https:' || url.origin === location.origin;
+  } catch { return false; }
+}
+
+function resetMedia() {
+  pendingMedia = appliedMedia = currentMedia = null;
+  guestAudio = true;
+  wantsTap = false;
+  media.muted = false;
+  media.pause();
+  media.removeAttribute('src');
+  media.load();
+  $('#nowplaying').textContent = 'Choose music in Activities';
+  $('#playbackstatus').textContent = 'Choose a film or music in Activities';
+}
+
+function loadMedia(url, kind='video', title='Shared media', fromFile=false) {
+  if (guest) return toast('The room host chooses shared media.');
+  if (!allowedURL(url)) return toast('Use a secure, direct media URL.');
+  if (!fromFile) clearFileOffer();
+  window.dispatchEvent(new Event('media-selected'));
+  currentMedia = {url:new URL(url,location.href).href, kind, title};
+  normalSpeed();
+  media.src = currentMedia.url;
+  media.loop = url.includes('bunny-demo') || kind === 'audio';
+  media.load();
+  $('#nowplaying').textContent = title;
+  $('#activity').hidden = true;
+  media.play().catch(error => {
+    if (error.name !== 'AbortError') toast('Press Play if your browser blocked automatic playback.');
+  });
+  sendSnapshot();
+}
+
+function sendSnapshot() {
+  if (guest || !currentMedia || !client.connected) return;
+  send({type:'media-state', ...currentMedia, url:sharedURL(currentMedia.url), time:media.currentTime,
+    paused:media.paused, loop:media.loop, seek:seekRevision, revision:++mediaRevision, session:mediaSession});
+}
+
+function receiveMedia(data) {
+  if (typeof data.url !== 'string' || typeof data.session !== 'string' || !Number.isFinite(data.time) ||
+      !Number.isSafeInteger(data.revision) || (!data.url.startsWith('file:') && !allowedURL(data.url))) return;
+  if (pendingMedia?.session === data.session && data.revision <= pendingMedia.revision) return;
+  pendingMedia = data;
+  applyMedia();
+}
+
+function applyMedia() {
+  const data = pendingMedia;
+  if (!guest || !data) return;
+  const url = resolveMedia(data.url);
+  const title = String(data.title || 'Shared media').slice(0, 160);
+  if (!url) {
+    // Stop the old soundtrack while the guest selects or receives the new file.
+    if (currentMedia) {
+      currentMedia = appliedMedia = null;
+      media.pause();
+      media.removeAttribute('src');
+      media.load();
+    }
+    $('#nowplaying').textContent = title;
+    $('#playbackstatus').textContent = 'Open Activities to load the shared file';
+    return;
+  }
+  if (media.src !== url) {
+    currentMedia = {url,kind:data.kind,title};
+    appliedMedia = null;
+    wantsTap = false;
+    window.dispatchEvent(new Event('media-selected'));
+    normalSpeed();
+    media.src = url;
+    media.load();
+  }
+  $('#nowplaying').textContent = title;
+  media.loop = !!data.loop;
+  if (!media.readyState) return; // loadedmetadata applies the latest snapshot.
+
+  let target = Math.max(0, data.time);
+  if (Number.isFinite(media.duration) && media.duration > 0) {
+    target = media.loop ? target % media.duration : Math.min(target, media.duration);
+  }
+  if (!appliedMedia || appliedMedia.session !== data.session || appliedMedia.paused !== data.paused ||
+      appliedMedia.seek !== data.seek || (Math.abs(target-media.currentTime) > 2.5 && performance.now()-lastHardSync > 10_000)) {
+    if (Math.abs(target-media.currentTime) > .15) media.currentTime = target;
+    lastHardSync = performance.now();
+  }
+  appliedMedia = data;
+  normalSpeed();
+  media.muted = !guestAudio;
+  if (data.paused) media.pause();
+  else if (media.paused && !wantsTap) {
+    media.play().catch(error => {
+      if (media.src !== url || error.name !== 'NotAllowedError') return;
+      wantsTap = true;
+      guestAudio = false;
+      $('#playpause').textContent = 'Enable audio';
+      $('#playbackstatus').textContent = 'Tap Enable audio to join playback';
+    });
+  }
+}
+
+media.addEventListener('loadedmetadata',applyMedia);
+window.addEventListener('local-media-ready',e=>loadMedia(e.detail.url,e.detail.kind,e.detail.title,true));
+window.addEventListener('local-media-received',e=>{
+  if (pendingMedia?.url === 'file:' + e.detail.id) applyMedia();
+});
+for (const event of ['play','pause','ended']) media.addEventListener(event,sendSnapshot);
+media.addEventListener('seeked',()=>{
+  if (!guest && currentMedia) {
+    seekRevision++;
+    sendSnapshot();
+  }
+});
+setInterval(sendSnapshot,2000);
+media.onwaiting=()=>$('#playbackstatus').textContent='Buffering…';
+media.onplaying=()=>$('#playbackstatus').textContent=currentMedia?.kind==='audio'?'Music playing · together':'Playing on the theater screen';
+media.onpause=()=>{if(currentMedia)$('#playbackstatus').textContent='Paused';};
+media.onerror=()=>{
+  if (!currentMedia) return;
+  $('#playbackstatus').textContent='Cannot load media';
+  toast(media.src.startsWith('blob:')?'This file could not play. Try an MP4 (H.264) or WebM video.':'Use a direct video URL that allows cross-origin playback.');
+};
+$('#playpause').onclick=()=>{
+  if (guest) {
+    guestAudio = !guestAudio;
+    wantsTap = false;
+    media.muted = !guestAudio;
+    $('#playpause').textContent=guestAudio?'Mute my audio':'Enable audio';
+    if (guestAudio) applyMedia();
+    return;
+  }
+  if (!media.src) return toast('Choose a film or music first.');
+  if (media.paused) media.play().catch(()=>toast('Playback could not start.'));
+  else media.pause();
+};
+$('#volume').oninput=e=>media.volume=Number(e.target.value);
+$('#seek').oninput=e=>{if(!guest&&Number.isFinite(media.duration))media.currentTime=media.duration*Number(e.target.value)/100};
+$('#seek').disabled=!!guest;
+media.ontimeupdate=()=>{if(Number.isFinite(media.duration))$('#seek').value=media.currentTime/media.duration*100};
+$('#demoMovie').onclick=()=>loadMedia('./assets/bunny-demo.mp4','video','Big Buck Bunny · 10-second preview');
+$('#demoMusic').onclick=()=>loadMedia('./assets/evening.wav','audio','Evening in Somewhere · original ambient loop');
+$('#mediaform').onsubmit=e=>{e.preventDefault();loadMedia($('#mediaurl').value,'video','Your selected film')};
 
 document.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{const item=b.dataset.order;message('Ordered '+item+' ☕',name,true);send({type:'order',item});toast(item+' added to your table · free virtual order')});
 window.somewhereSocial=()=>({room:room?.id,guest,connected:client.connected,memberCount:room?.members.filter(m=>m.state==='approved').length||0,media:{url:media.src,time:media.currentTime,paused:media.paused,rate:media.playbackRate}});

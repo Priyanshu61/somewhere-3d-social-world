@@ -17,6 +17,7 @@ No account or installation is required. Choose a nickname, create a room, send i
 - Explore a browser-based 3D village with keyboard and touch controls.
 - Create private rooms for up to ten people with expiring invitations and host approval.
 - Use encrypted room chat, animated avatars, live voice chat, shared seating, and taxi rides.
+- Play local movies up to 10 GB in the theater and watch in sync with friends who have the same file.
 - Share supported audio or video files up to 50 MB temporarily between room members.
 - Watch permitted videos on the in-world cinema screen with synchronized host controls.
 - Run the complete project on Cloudflare's free tier without keeping a personal computer online.
@@ -25,7 +26,9 @@ If you enjoy the project, star the repository and share the [live app](https://s
 
 ## Media sharing
 
-In Activities, the host can choose an audio/video file up to 50 MB. Guests click **Receive shared file** to receive encrypted chunks, verify the file hash, and join playback. Transfers require the host to remain connected; files are held temporarily in browser memory and are not saved on the server. For larger files, use the existing direct HTTPS link option. Personal audio mute stays independent of host play/pause, and playback speed is fixed at 1×.
+In the theater, open **Activities → Browse audio / video files** to play a video up to 10 GB (10,000,000,000 bytes). Use a format your browser supports, such as MP4 with H.264 or WebM. For movies above 50 MB, each guest opens **Activities → Choose my copy of the movie** and selects the same file from their own device. The app compares the size and three small samples, then follows the host’s play, pause, and seek controls. Large movies play from the device and are never uploaded or relayed. Direct HTTPS links remain available.
+
+For audio and video files up to 50 MB (50 MiB), guests can click **Receive shared file** to receive encrypted chunks, verify the file hash, and join playback. The host must remain connected during transfer. Playback stays at 1×, and each listener controls their own audio volume.
 
 Guests choose a nickname and enter without a password or email. Social sign-in is deferred.
 
@@ -74,7 +77,7 @@ Keys and invitation copies live in `sessionStorage` for the current browser sess
 - Random invitation secrets, server-enforced approval/capacity/expiry/locking, origin checks, HttpOnly/SameSite cookies, HTTPS, message limits, and persistent API rate limits are implemented.
 - No passwords or email addresses are collected. Third-party fonts were removed from this edition.
 - Guest names, appearance profiles, room names/membership, network metadata and IP addresses are not end-to-end encrypted. Cloudflare operates the infrastructure.
-- Video/audio files themselves are fetched from their source; room encryption covers playback commands, not the media bytes.
+- The room encrypts playback commands and small-file transfers. Direct links load from the original server, and large local files stay on each viewer’s device.
 - **Not independently audited; no absolute-security promise.** There is no forward secrecy or key rotation, and web clients must trust the JavaScript served by the hosting account. Anyone given the room key could decrypt captured room packets; locking stops new server admissions but does not revoke a disclosed key. Close the room and create a new one if the invitation leaks. Approved participants can record or share content.
 - Guest approval protects admission, not real-world identity. There is no recovery service, MFA, moderation service, participant removal/rekey, or anti-cheat system in this release.
 
