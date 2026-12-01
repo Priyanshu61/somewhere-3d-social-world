@@ -51,14 +51,16 @@ function updatePicker() {
   const venue = mediaVenue();
   const section = venue === 'cafe' ? musicSection : filmSection;
   if (panel.parentElement !== section) {
+    const livePanel = filmSection.querySelector('#cinemaLive');
     if (venue === 'cafe') section.append(panel);
+    else if (livePanel) livePanel.after(panel);
     else section.prepend(panel);
   }
   const matching = !isHost() && offer?.localCopy && venue === 'cinema';
   panel.hidden = !venue;
   heading.textContent = venue === 'cinema' ? 'Play a movie from your device' : 'Play music from your device';
   help.textContent = venue === 'cinema' ?
-    'Movies up to 10 GB. For movies over 50 MB, everyone opens their own copy of the same file.' :
+    'Movies up to 10 GB. The host selects a file, then friends can choose Watch live.' :
     'Audio files up to 50 MB. Friends can receive the file here.';
   input.accept = venue === 'cinema' ? movieFiles : audioFiles;
   label.textContent = matching ? 'Choose your copy of ' + offer.name :
@@ -180,9 +182,9 @@ async function selectFile(file) {
     source = {id, blob, name, size:file.size, mime, hash, localCopy};
     const url = saveFile(id, blob);
     announce();
-    status.textContent = localCopy ? 'Movie ready. Friends can choose their own copy in Activities.' :
+    status.textContent = localCopy ? 'Movie ready. Friends can choose Watch live, or use their own copy as a fallback.' :
       'File ready. Friends can receive it from Activities.';
-    window.dispatchEvent(new CustomEvent('local-media-ready', {detail:{url, kind:video ? 'video' : 'audio', title:name}}));
+    window.dispatchEvent(new CustomEvent('local-media-ready', {detail:{id, url, kind:video ? 'video' : 'audio', title:name}}));
   } catch {
     if (attempt === selection) status.textContent = 'Could not read this file. Download it to your device and choose it again.';
   }
@@ -216,11 +218,11 @@ function handleOffer(data) {
   updatePicker();
   accept.disabled = false;
   accept.textContent = 'Receive ' + offer.name;
-  status.textContent = localCopy ? 'Choose your copy of the movie to join synchronized playback.' :
+  status.textContent = localCopy ? 'Use your own copy if the live stream is unavailable.' :
     'Shared file: ' + (size / 1048576).toFixed(1) + ' MB. Choose Receive to play it.';
   const hall = mime.startsWith('video/') ? 'Moonlight Cinema' : 'Rawh Cafe';
   window.dispatchEvent(new CustomEvent('notice', {detail:localCopy ?
-    'Your host opened a movie. In Moonlight Cinema, choose your copy from Activities.' :
+    'Your host opened a movie. Enter Moonlight Cinema and open Activities.' :
     'Your host shared a file. Open Activities in ' + hall + ' to receive it.'}));
 }
 

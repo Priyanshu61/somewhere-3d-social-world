@@ -20,7 +20,7 @@ No account or installation is required. Choose a nickname, create a room, send i
 - Order food or drinks at Rawh Cafe and Olive & Ember. When the order arrives, go to your table and press **Q** or tap **Eat** or **Sip**. Friends in the room can see the animation.
 - Play three in a row at Juniper Game House. Practice against the house or join the table with a friend from your room.
 - Turn on The Willow Trio in Willow Park to hear two original instrumentals that play only while you’re in the park.
-- Play local movies up to 10 GB in the theater and watch in sync with friends who have the same file.
+- Stream a local movie up to 10 GB to friends in the theater from a compatible host browser.
 - Share supported audio or video files up to 50 MB temporarily between room members.
 - Watch permitted videos on the in-world cinema screen with synchronized host controls.
 - Run the complete project on Cloudflare's free tier without keeping a personal computer online.
@@ -29,7 +29,9 @@ If you enjoy the project, star the repository and share the [live app](https://s
 
 ## Media sharing
 
-Inside Moonlight Cinema, open **Activities → Browse video files** to play a movie up to 10 GB (10,000,000,000 bytes). Use a format your browser supports, such as MP4 with H.264 or WebM. For movies above 50 MB, each guest opens **Activities → Choose my copy of the movie** and selects the same file from their own device. The app compares the size and three small samples, then follows the host’s play, pause, and seek controls. Large movies play from the device and are never uploaded or relayed. Direct HTTPS links remain available.
+Inside Moonlight Cinema, the host opens **Activities → Browse video files** and chooses a movie up to 10 GB (10,000,000,000 bytes), such as MP4 with H.264 or WebM. Use Chrome or Edge to host. Friends enter the same cinema and choose **Activities → Watch live**. Guests can start watching without a copy of the movie. The host controls play, pause, and seeking.
+
+The host’s browser reads the movie locally and streams its picture and sound over an encrypted direct connection. Watch quality depends on the host’s upload speed and device. Some networks block direct connections. When that happens, use a direct HTTPS video link, **Receive** for a small file, or **Choose my copy of the movie** if everyone already has the same larger file.
 
 Inside Rawh Cafe, open **Activities → Music** to play the café’s ambient track or browse your audio files. Guests can receive files up to 50 MB (50 MiB) in the corresponding venue. Playback pauses when you leave. If the host leaves, they can resume playback after returning. Playback stays at 1×, and each listener controls their own audio volume.
 

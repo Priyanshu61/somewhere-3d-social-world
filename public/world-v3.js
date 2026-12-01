@@ -737,9 +737,14 @@ export function mediaVenue() {
 
 const cinemaPoster = screen.material;
 let cinemaVideoMaterial;
+let cinemaVideoSize;
 
 export function showCinemaVideo(video) {
-  if (!cinemaVideoMaterial) {
+  const size = video.videoWidth + 'x' + video.videoHeight;
+  if (!cinemaVideoMaterial || cinemaVideoSize !== size) {
+    cinemaVideoMaterial?.map.dispose();
+    cinemaVideoMaterial?.dispose();
+    cinemaVideoSize = size;
     const texture = new T.VideoTexture(video);
     texture.colorSpace = T.SRGBColorSpace;
     cinemaVideoMaterial = new T.MeshBasicMaterial({map:texture, toneMapped:false});
