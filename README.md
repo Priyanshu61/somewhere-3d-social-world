@@ -39,6 +39,8 @@ To wait for the whole movie, the host can enable **Allow approved room members t
 
 The initial transfer needs a direct connection, enough free storage for the movie, and both tabs open. The host sends one full copy at a time and can pause at the start while friends buffer. The guest can cancel a transfer or remove the completed copy from Activities.
 
+**Already have the same movie file?** Transferring a large movie can take a while. If you both have an identical copy of a movie over 50 MiB and up to 10 GB, the host chooses it in **Activities → Browse video files**. The guest then selects **Choose my copy of the movie** and picks their copy. Each browser plays its own file at the original quality without network buffering, and the host's play, pause, and seek controls keep everyone in sync.
+
 Inside Rawh Cafe, open **Activities → Music** to play the café’s ambient track or browse your audio files. Guests can receive files up to 50 MB (50 MiB) in the corresponding venue. Playback pauses when you leave. If the host leaves, they can resume playback after returning. Playback stays at 1×, and each listener controls their own audio volume.
 
 Guests choose a nickname and enter without a password or email. Social sign-in is deferred.
