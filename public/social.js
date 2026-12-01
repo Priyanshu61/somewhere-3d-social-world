@@ -422,9 +422,11 @@ function applyMedia() {
   if (Number.isFinite(media.duration) && media.duration > 0) {
     target = media.loop ? target % media.duration : Math.min(target, media.duration);
   }
+  const drift = Math.abs(target-media.currentTime);
   if (!appliedMedia || appliedMedia.session !== data.session || appliedMedia.paused !== data.paused ||
-      appliedMedia.seek !== data.seek || (Math.abs(target-media.currentTime) > 2.5 && performance.now()-lastHardSync > 10_000)) {
-    if (Math.abs(target-media.currentTime) > .15) media.currentTime = target;
+      appliedMedia.seek !== data.seek || (data.paused && drift>.15) ||
+      (drift>2.5 && performance.now()-lastHardSync > 10_000)) {
+    if (drift>.15) media.currentTime = target;
     lastHardSync = performance.now();
   }
   appliedMedia = data;
@@ -481,8 +483,8 @@ media.addEventListener('play',()=>{
   if (!currentMedia || !inMediaHall(currentMedia.kind)) media.pause();
   else sendSnapshot();
 });
-for (const event of ['pause','ended','seeking','waiting','playing']) media.addEventListener(event,sendSnapshot);
-media.addEventListener('seeked',()=>{
+for (const event of ['pause','ended','seeked','waiting','playing']) media.addEventListener(event,sendSnapshot);
+media.addEventListener('seeking',()=>{
   if (!guest && currentMedia) {
     seekRevision++;
     sendSnapshot();
