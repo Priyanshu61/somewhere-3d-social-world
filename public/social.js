@@ -1,5 +1,5 @@
 import './voice.js';
-import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=full-movie';
+import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=faster-buffer';
 import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-recovery';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';

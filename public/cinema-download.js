@@ -2,11 +2,14 @@ const signalType = 'cinema-download';
 const ice = {iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]};
 const label = 'somewhere-movie-file-v1';
 const maxMovieSize = 10_000_000_000;
-const maxChunk = 32 * 1024;
-const windowSize = 1024 * 1024;
-const ackInterval = 256 * 1024;
-const lowBuffer = 256 * 1024;
-const highBuffer = 512 * 1024;
+const legacyChunk = 32 * 1024;
+const legacyWindow = 1024 * 1024;
+const maxChunk = 64 * 1024;
+const windowSize = 8 * 1024 * 1024;
+const readSize = 1024 * 1024;
+const writeSize = 512 * 1024;
+const lowBuffer = 1024 * 1024;
+const highBuffer = 2 * 1024 * 1024;
 const connectTimeout = 25_000;
 const idleTimeout = 45_000;
 const saveTimeout = 120_000;
@@ -130,6 +133,11 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
         if (ack.type!=='ack' || !Number.isSafeInteger(ack.bytes) ||
             ack.bytes<peer.acked || ack.bytes>peer.sent) throw new Error();
         if (peer.ready && ack.bytes===peer.acked) return;
+        if (!peer.ready) {
+          // Older viewers omit these fields and still use the original limits.
+          peer.window = ack.window===windowSize ? windowSize : legacyWindow;
+          peer.maxChunk = ack.chunk===maxChunk ? maxChunk : legacyChunk;
+        }
         peer.ready = true;
         peer.acked = ack.bytes;
         if (peer.acked===peer.source.size) {
@@ -148,21 +156,27 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
     peer.running = true;
     const {channel,source:file} = peer;
     const limit = peer.pc.sctp?.maxMessageSize;
-    const chunkSize = limit>0 ? Math.min(maxChunk,limit) : maxChunk;
+    const chunkSize = limit>0 ? Math.min(peer.maxChunk,limit) : peer.maxChunk;
     try {
       while (!peer.closed && peer.sent<file.size && channel.bufferedAmount<highBuffer) {
-        const credit = peer.acked+windowSize-peer.sent;
-        // Leave a partial window for the next ACK unless this is the tail of the file.
-        const length = Math.min(chunkSize,file.size-peer.sent);
-        if (credit<length) break;
-        const chunk = await file.blob.slice(peer.sent,peer.sent+length).arrayBuffer();
-        if (peer.closed) return;
-        if (chunk.byteLength!==length) throw new Error('The movie file changed while it was being read.');
-        channel.send(chunk);
+        const credit = peer.acked+peer.window-peer.sent;
+        if (credit<Math.min(chunkSize,file.size-peer.sent)) break;
+        if (!peer.readBuffer || peer.readOffset===peer.readBuffer.byteLength) {
+          const end = Math.min(file.size,peer.sent+readSize);
+          const bytes = await file.blob.slice(peer.sent,end).arrayBuffer();
+          if (peer.closed) return;
+          if (bytes.byteLength!==end-peer.sent) throw new Error('The movie file changed while it was being read.');
+          peer.readBuffer = new Uint8Array(bytes);
+          peer.readOffset = 0;
+        }
+        const length = Math.min(chunkSize,peer.readBuffer.byteLength-peer.readOffset);
+        channel.send(peer.readBuffer.subarray(peer.readOffset,peer.readOffset+length));
+        peer.readOffset += length;
         peer.sent += length;
       }
       if (!peer.closed && peer.sent===file.size) {
         peer.done = true;
+        peer.readBuffer = null;
         sendControl(peer,{type:'end'});
       }
     } catch {
@@ -205,6 +219,25 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
     }
   }
 
+  function flushBatch(peer) {
+    if (!peer.batchBytes) return;
+    const batch = peer.batch.subarray(0,peer.batchBytes);
+    peer.batch = null;
+    peer.batchBytes = 0;
+    peer.writes = peer.writes.then(async()=>{
+      if (peer.closed) return;
+      await peer.destination.write(batch);
+      if (peer.closed) return;
+      peer.written += batch.byteLength;
+      arm(peer,idleTimeout,'The host stopped sending the movie. Try again.');
+      reportProgress(peer);
+      if (peer.channel.readyState==='open') sendControl(peer,{type:'ack',bytes:peer.written});
+    }).catch(error=>{
+      if (!peer.closed) peer.fail(error?.name==='QuotaExceededError' ? error :
+        'Could not write the movie to your device. Check the available disk space.');
+    });
+  }
+
   function receiveChannel(peer,channel) {
     watchChannel(peer,channel);
     channel.onopen = ()=>{
@@ -217,10 +250,11 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
           const control = readControl(event.data);
           if (control.type==='file' && !peer.begun && control.id===peer.movie && control.size===peer.offer.size) {
             peer.begun = true;
-            sendControl(peer,{type:'ack',bytes:0});
+            sendControl(peer,{type:'ack',bytes:0,window:windowSize,chunk:maxChunk});
             arm(peer,idleTimeout,'No movie data arrived from the host. Try again.');
           } else if (control.type==='end' && peer.begun && !peer.ended) {
             peer.ended = true;
+            flushBatch(peer);
             peer.writes = peer.writes.then(()=>saveIncoming(peer));
           } else throw new Error();
           return;
@@ -230,23 +264,10 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
         if (!size || size>maxChunk || peer.received+size>peer.offer.size ||
             peer.received-peer.written+size>windowSize) throw new Error();
         peer.received += size;
-        const bytes = new Uint8Array(event.data);
-        peer.writes = peer.writes.then(async()=>{
-          if (peer.closed) return;
-          await peer.destination.write(bytes);
-          if (peer.closed) return;
-          peer.written += size;
-          arm(peer,idleTimeout,'The host stopped sending the movie. Try again.');
-          reportProgress(peer);
-          if (!peer.closed && peer.channel.readyState==='open' &&
-              (peer.written===peer.offer.size || peer.written-peer.acked>=ackInterval)) {
-            sendControl(peer,{type:'ack',bytes:peer.written});
-            peer.acked = peer.written;
-          }
-        }).catch(error=>{
-          if (!peer.closed) peer.fail(error?.name==='QuotaExceededError' ? error :
-            'Could not write the movie to your device. Check the available disk space.');
-        });
+        peer.batch ??= new Uint8Array(Math.min(writeSize+maxChunk,peer.offer.size-peer.received+size));
+        peer.batch.set(new Uint8Array(event.data),peer.batchBytes);
+        peer.batchBytes += size;
+        if (peer.batchBytes>=writeSize || peer.received===peer.offer.size) flushBatch(peer);
       } catch {
         peer.fail('The movie transfer sent unexpected data. Try again.');
       }
@@ -266,7 +287,7 @@ export function createCinemaDownload({client,inCinema,onProgress,openDestination
     const details = {
       id:client.room.hostId,movie:offer.id,link:crypto.randomUUID(),room:client.room.id,
       offer,controller:new AbortController(),writes:Promise.resolve(),
-      written:0,received:0,acked:0,reportedAt:0
+      written:0,received:0,batchBytes:0,reportedAt:0
     };
     let peer;
     try {

@@ -1,6 +1,6 @@
 import {client} from './rooms.js';
 import {mediaVenue} from './world-v3.js';
-import {createCinemaDownload} from './cinema-download.js';
+import {createCinemaDownload} from './cinema-download.js?v=faster-buffer';
 import {canStoreFullMovie,openMovieDestination,removeAbandonedMovies} from './cinema-storage.js';
 
 const TRANSFER_LIMIT = 50 * 1024 * 1024;
@@ -67,17 +67,34 @@ function movieFingerprint(file) {
 const fileHash = (file,localCopy) => localCopy ? movieFingerprint(file) : file.arrayBuffer().then(digest);
 const formatSize = bytes => bytes>=1_000_000_000 ?
   (bytes/1_000_000_000).toFixed(1)+' GB' : (bytes/1_000_000).toFixed(1)+' MB';
-let lastProgressAt = 0;
+let lastProgressAt = 0, lastProgressBytes = 0, bytesPerSecond = 0;
+
+function transferTime(seconds) {
+  const remaining = Math.ceil(seconds);
+  if (remaining<60) return remaining+' sec';
+  const minutes = Math.ceil(remaining/60);
+  return minutes<60 ? minutes+' min' : Math.floor(minutes/60)+' hr '+minutes%60+' min';
+}
+
 const cinemaDownload = createCinemaDownload({
   client,
   inCinema:()=>mediaVenue()==='cinema',
   openDestination:openMovieDestination,
   onProgress(bytes,total) {
+    if (!bytes) return;
     const now = performance.now();
-    if (bytes!==total && now-lastProgressAt<500) return;
+    const elapsed = now-lastProgressAt;
+    if (bytes!==total && elapsed<1000) return;
+    if (lastProgressBytes && bytes>lastProgressBytes && elapsed>0) {
+      const sample = (bytes-lastProgressBytes)*1000/elapsed;
+      bytesPerSecond = bytesPerSecond ? bytesPerSecond*.7+sample*.3 : sample;
+    }
     lastProgressAt = now;
+    lastProgressBytes = bytes;
+    const rate = bytesPerSecond ? ' · '+(bytesPerSecond/1_000_000).toFixed(2)+' MB/s · about '+
+      transferTime((total-bytes)/bytesPerSecond)+' left' : '';
     fullStatus.textContent = bytes===total ? 'Checking the complete movie…' :
-      'Buffering '+(100*bytes/total).toFixed(1)+'% · '+formatSize(bytes)+' of '+formatSize(total);
+      'Buffering '+(100*bytes/total).toFixed(1)+'% · '+formatSize(bytes)+' of '+formatSize(total)+rate;
   },
   async onComplete(movie,blob,destination,signal) {
     if (blob.size!==movie.size || await fileHash(blob,movie.localCopy)!==movie.hash) {
@@ -159,7 +176,7 @@ bufferMovie.onclick = () => {
   }
   if (isHost() || !offer?.fullBuffer || mediaVenue()!=='cinema') return;
   buffering = true;
-  lastProgressAt = 0;
+  lastProgressAt = lastProgressBytes = bytesPerSecond = 0;
   fullStatus.textContent = 'Connecting to the host…';
   window.dispatchEvent(new Event('local-movie-buffer-start'));
   updatePicker();
