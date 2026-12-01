@@ -1,0 +1,63 @@
+.venue-menu {
+  clear: both;
+  margin: 18px 0 0;
+  color: #263d31;
+}
+.venue-menu[hidden] { display: none; }
+.venue-menu h3 { margin-bottom: 4px; font-size: 17px; }
+.venue-menu p { color: #4d6356; }
+.cafe-items {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0,1fr));
+  gap: 9px;
+  margin: 14px 0;
+}
+.cafe-items button {
+  display: flex;
+  align-items: start;
+  gap: 9px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid #ceddcb;
+  background: #eef3e8;
+  color: #263d31;
+  text-align: left;
+}
+.cafe-items button:hover { background: #e0eadb; }
+.cafe-items button:disabled { opacity: .65; cursor: wait; }
+.cafe-items strong, .cafe-items small { display: block; }
+.cafe-items strong { font-size: 12px; }
+.cafe-items small { margin-top: 4px; font-size: 10px; color: #536b58; }
+.cafe-items .dish-icon { font-size: 19px; }
+#parkTrack { margin-left: 4px; }
+#parkListen { margin-top: 10px; }
+#parkListen[aria-pressed="true"] { background: #6a5539; }
+.touchpad #touchJump {
+  width: auto;
+  min-width: 57px;
+  padding: 0 6px;
+  background: #e0ead9;
+  color: #253e32;
+  font-size: 11px;
+}
+@media (pointer: coarse) and (min-width: 701px) {
+  .touchpad {
+    display: block;
+    position: fixed;
+    bottom: 12px;
+    left: 12px;
+    z-index: 7;
+    text-align: center;
+  }
+  .touchpad button {
+    width: 36px;
+    min-height: 34px;
+    margin: 2px;
+    border-radius: 7px;
+    background: #f5f4e9eb;
+    touch-action: none;
+  }
+}
+@media (max-width:360px) {
+  .cafe-items { grid-template-columns: 1fr; }
+}

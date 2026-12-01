@@ -4,7 +4,7 @@
 [![Cloudflare Workers](https://img.shields.io/badge/Cloudflare-Workers-f38020?style=flat-square&logo=cloudflare&logoColor=white)](https://workers.cloudflare.com/)
 [![License](https://img.shields.io/badge/license-source_available-blue?style=flat-square)](#license-and-assets)
 
-**Meet friends inside a colorful 3D village.** Walk with WASD, visit cafés and parks, ride a taxi, chat in private rooms, talk over live voice, listen to shared music, or watch permitted videos together in the cinema.
+**Meet friends inside a colorful 3D village.** Order tea at Rawh Cafe, listen to The Willow Trio in Willow Park, chat over live voice, or watch a movie together at Moonlight Cinema.
 
 **Created and owned by [Priyanshu Ranjan](https://github.com/Priyanshu61).**
 
@@ -14,9 +14,11 @@ No account or installation is required. Choose a nickname, create a room, send i
 
 ## What you can do
 
-- Explore a browser-based 3D village with keyboard and touch controls.
+- Explore the village on foot, mark destinations on the map, and jump with Space or the touch Jump button.
 - Create private rooms for up to ten people with expiring invitations and host approval.
-- Use encrypted room chat, animated avatars, live voice chat, shared seating, and taxi rides.
+- Use encrypted room chat, animated avatars, live voice chat, and shared seating.
+- Order free in-game food and drinks at Rawh Cafe. An attendant brings the order to your table.
+- Turn on The Willow Trio in Willow Park to hear two original instrumentals that play only while you’re in the park.
 - Play local movies up to 10 GB in the theater and watch in sync with friends who have the same file.
 - Share supported audio or video files up to 50 MB temporarily between room members.
 - Watch permitted videos on the in-world cinema screen with synchronized host controls.
@@ -65,7 +67,7 @@ For local development only, run `npm run dev`. The server listens at `http://loc
 2. Create a room. Copy its complete private invitation, which includes a random admission secret and a browser-generated encryption key.
 3. Friends enter as guests and ask to join. Check each person's **guest code**, not just their nickname, through a trusted conversation before approving them. Names are not verified.
 4. Approve up to nine friends (ten people including you). Invitations expire after ten minutes. **Build & lock room** ends new joining immediately, including pending requests. Approved guests can reconnect from the same browser.
-5. The cinema, avatar editor, road-following taxi, chair exits, map, movable chat, and optional media controls are included. The host selects supported media; each listener controls personal volume.
+5. Use **F** or **Activities** inside a venue to see its menu. In the cinema and the Listening Lounge, the host selects shared media and each listener controls their own volume.
 
 There is no short trial or paid time allowance. Browser guest credentials expire after seven days as a security measure. Ending a guest session, clearing cookies, or changing devices loses that identity. A replacement guest needs a new approval while joining is open; old locked rooms do not admit the replacement. Rooms inactive for seven days with nobody connected are cleaned up. Active rooms are not subject to that cleanup timer.
 
