@@ -24,7 +24,9 @@ panel.innerHTML = `
   <input id="localMedia" aria-describedby="fileHelp fileProgress" type="file" accept="video/*,audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,.mp4,.webm,.mov">
   <button id="acceptMedia" class="primary" type="button" hidden>Receive shared file</button>
   <p id="fileProgress" role="status"></p>`;
-document.querySelector('#hostlabel').after(panel);
+const filmSection = document.querySelector('#filmsection');
+const musicSection = document.querySelector('#musicsection');
+filmSection.prepend(panel);
 const input = panel.querySelector('input');
 const browse = panel.querySelector('#browseMedia');
 const label = panel.querySelector('label[for="localMedia"]');
@@ -47,6 +49,11 @@ function movieFingerprint(file) {
 
 function updatePicker() {
   const venue = mediaVenue();
+  const section = venue === 'cafe' ? musicSection : filmSection;
+  if (panel.parentElement !== section) {
+    if (venue === 'cafe') section.append(panel);
+    else section.prepend(panel);
+  }
   const matching = !isHost() && offer?.localCopy && venue === 'cinema';
   panel.hidden = !venue;
   heading.textContent = venue === 'cinema' ? 'Play a movie from your device' : 'Play music from your device';
@@ -58,7 +65,7 @@ function updatePicker() {
     isHost() ? 'Choose a file from your device' : 'Shared playback is controlled by your room host';
   browse.textContent = matching ? 'Choose my copy of the movie' : venue === 'cinema' ? 'Browse video files' : 'Browse audio files';
   accept.hidden = !offer || !!offer.localCopy || selectedFile?.id === offer.id ||
-    venue !== (offer.mime.startsWith('video/') ? 'cinema' : 'music');
+    venue !== (offer.mime.startsWith('video/') ? 'cinema' : 'cafe');
 }
 
 browse.onkeydown = event => {
@@ -133,14 +140,14 @@ async function selectFile(file) {
   }
   const mime = /^(audio|video)\//.test(file.type) ? file.type : types[file.name.split('.').pop().toLowerCase()];
   const video = mime?.startsWith('video/');
-  const venue = video ? 'cinema' : 'music';
+  const venue = video ? 'cinema' : 'cafe';
   const localCopy = file.size > TRANSFER_LIMIT;
   if (!mime || !file.size || file.size > MOVIE_LIMIT || (localCopy && !video)) {
     status.textContent = 'Choose a video up to 10 GB or an audio file up to 50 MB.';
     return;
   }
   if (mediaVenue() !== venue) {
-    status.textContent = video ? 'Choose movies inside Moonlight Cinema.' : 'Choose music inside the Listening Lounge.';
+    status.textContent = video ? 'Choose movies inside Moonlight Cinema.' : 'Choose music inside Rawh Cafe.';
     return;
   }
   if (!document.querySelector('#media').canPlayType(mime)) {
@@ -189,7 +196,7 @@ function interruptTransfer(message) {
 
 accept.onclick = async () => {
   if (!offer || offer.localCopy || incoming) return;
-  if (mediaVenue() !== (offer.mime.startsWith('video/') ? 'cinema' : 'music')) return;
+  if (mediaVenue() !== (offer.mime.startsWith('video/') ? 'cinema' : 'cafe')) return;
   const transfer = incoming = {...offer, parts:[], sizeReceived:0, index:0};
   accept.disabled = true;
   status.textContent = 'Waiting for the host to send the file…';
@@ -211,7 +218,7 @@ function handleOffer(data) {
   accept.textContent = 'Receive ' + offer.name;
   status.textContent = localCopy ? 'Choose your copy of the movie to join synchronized playback.' :
     'Shared file: ' + (size / 1048576).toFixed(1) + ' MB. Choose Receive to play it.';
-  const hall = mime.startsWith('video/') ? 'Moonlight Cinema' : 'the Listening Lounge';
+  const hall = mime.startsWith('video/') ? 'Moonlight Cinema' : 'Rawh Cafe';
   window.dispatchEvent(new CustomEvent('notice', {detail:localCopy ?
     'Your host opened a movie. In Moonlight Cinema, choose your copy from Activities.' :
     'Your host shared a file. Open Activities in ' + hall + ' to receive it.'}));

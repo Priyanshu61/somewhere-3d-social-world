@@ -1,6 +1,13 @@
-export const cafeMenu = {
-  chai: {name:'Masala chai', icon:'🍵', description:'Spiced tea'},
-  coffee: {name:'Cappuccino', icon:'☕', description:'Coffee with steamed milk'},
-  sandwich: {name:'Grilled sandwich', icon:'🥪', description:'Toasted bread with vegetables'},
-  cake: {name:'Chocolate cake', icon:'🍰', description:'A slice for the table'}
+export const diningMenus = {
+  cafe: {
+    chai: {name:'Masala chai', icon:'🍵', description:'Spiced tea', style:'sip'},
+    coffee: {name:'Cappuccino', icon:'☕', description:'Coffee with steamed milk', style:'sip'},
+    sandwich: {name:'Grilled sandwich', icon:'🥪', description:'Toasted bread with vegetables', style:'hands'},
+    cake: {name:'Chocolate cake', icon:'🍰', description:'A slice for the table', style:'fork'}
+  },
+  restaurant: {
+    salad: {name:'Willow garden bowl', icon:'🥗', description:'Greens and cherry tomatoes', style:'fork'},
+    toast: {name:'Roasted tomato toast', icon:'🍅', description:'Sourdough with roasted tomatoes', style:'hands'},
+    tart: {name:'Lemon tart', icon:'🥧', description:'Lemon custard and a buttery crust', style:'fork'}
+  }
 };

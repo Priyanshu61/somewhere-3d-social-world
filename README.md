@@ -17,7 +17,8 @@ No account or installation is required. Choose a nickname, create a room, send i
 - Explore the village on foot, mark destinations on the map, and jump with Space or the touch Jump button.
 - Create private rooms for up to ten people with expiring invitations and host approval.
 - Use encrypted room chat, animated avatars, live voice chat, and shared seating.
-- Order free in-game food and drinks at Rawh Cafe. An attendant brings the order to your table.
+- Order food or drinks at Rawh Cafe and Olive & Ember. When the order arrives, go to your table and press **Q** or tap **Eat** or **Sip**. Friends in the room can see the animation.
+- Play three in a row at Juniper Game House. Practice against the house or join the table with a friend from your room.
 - Turn on The Willow Trio in Willow Park to hear two original instrumentals that play only while you’re in the park.
 - Play local movies up to 10 GB in the theater and watch in sync with friends who have the same file.
 - Share supported audio or video files up to 50 MB temporarily between room members.
@@ -30,7 +31,7 @@ If you enjoy the project, star the repository and share the [live app](https://s
 
 Inside Moonlight Cinema, open **Activities → Browse video files** to play a movie up to 10 GB (10,000,000,000 bytes). Use a format your browser supports, such as MP4 with H.264 or WebM. For movies above 50 MB, each guest opens **Activities → Choose my copy of the movie** and selects the same file from their own device. The app compares the size and three small samples, then follows the host’s play, pause, and seek controls. Large movies play from the device and are never uploaded or relayed. Direct HTTPS links remain available.
 
-Inside the Listening Lounge, open **Activities → Browse audio files** for music. Guests can receive files up to 50 MB (50 MiB) in the corresponding hall. Playback pauses when you exit the hall. If the host leaves, they can resume playback after returning. Playback stays at 1×, and each listener controls their own audio volume.
+Inside Rawh Cafe, open **Activities → Music** to play the café’s ambient track or browse your audio files. Guests can receive files up to 50 MB (50 MiB) in the corresponding venue. Playback pauses when you leave. If the host leaves, they can resume playback after returning. Playback stays at 1×, and each listener controls their own audio volume.
 
 Guests choose a nickname and enter without a password or email. Social sign-in is deferred.
 
@@ -67,7 +68,7 @@ For local development only, run `npm run dev`. The server listens at `http://loc
 2. Create a room. Copy its complete private invitation, which includes a random admission secret and a browser-generated encryption key.
 3. Friends enter as guests and ask to join. Check each person's **guest code**, not just their nickname, through a trusted conversation before approving them. Names are not verified.
 4. Approve up to nine friends (ten people including you). Invitations expire after ten minutes. **Build & lock room** ends new joining immediately, including pending requests. Approved guests can reconnect from the same browser.
-5. Use **F** or **Activities** inside a venue to see its menu. In the cinema and the Listening Lounge, the host selects shared media and each listener controls their own volume.
+5. Use **F** or **Activities** inside a venue to see its menu. At Moonlight Cinema and Rawh Cafe, the host selects shared media and each listener controls their own volume.
 
 There is no short trial or paid time allowance. Browser guest credentials expire after seven days as a security measure. Ending a guest session, clearing cookies, or changing devices loses that identity. A replacement guest needs a new approval while joining is open; old locked rooms do not admit the replacement. Rooms inactive for seven days with nobody connected are cleaned up. Active rooms are not subject to that cleanup timer.
 

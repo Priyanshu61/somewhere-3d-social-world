@@ -1,9 +1,10 @@
 import './voice.js';
-import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=venue-media';
+import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=shared-dining';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
-import {cafeMenu} from './cafe-menu.js?v=park-and-cafe';
+import {diningMenus} from './cafe-menu.js?v=shared-dining';
+import {initGameHouse} from './game-house.js?v=shared-dining';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-and-cafe';
 const $=s=>document.querySelector(s),media=$('#media');
 let guest=false,name='You',room=null,mediaRevision=0,currentMedia=null,toastTimer;
@@ -13,73 +14,122 @@ media.addEventListener('ratechange',normalSpeed);media.addEventListener('loadsta
 media.crossOrigin='anonymous';
 const venueMediaHint = document.createElement('p');
 venueMediaHint.hidden = true;
-venueMediaHint.textContent = 'Visit Moonlight Cinema for movies or the Listening Lounge for music.';
+venueMediaHint.textContent = 'Visit Moonlight Cinema for movies or Rawh Cafe for music.';
 $('#hostlabel').after(venueMediaHint);
-const mediaHalls = {video:'cinema', audio:'music'};
-const hallMessage = kind => kind === 'video' ? 'Movies play inside Moonlight Cinema.' : 'Music plays inside the Listening Lounge.';
+const mediaHalls = {video:'cinema', audio:'cafe'};
+const hallMessage = kind => kind === 'video' ? 'Movies play inside Moonlight Cinema.' : 'Music plays inside Rawh Cafe.';
 const inMediaHall = kind => !!mediaHalls[kind] && world.mediaVenue() === mediaHalls[kind];
 function toast(t){$('#toast').textContent=t;$('#toast').style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('#toast').style.display='none',5500)}
 function send(d){client.send(d).catch(()=>toast('Could not send this update. Reconnect to your room.'))}
 function message(t,n,mine,id){$('.welcome')?.remove();const e=document.createElement('div');e.className='msg'+(mine?' mine':'');const b=document.createElement('b');b.textContent=n;const p=document.createElement('p');p.textContent=t;e.append(b,p);$('#messages').append(e);while($('#messages').children.length>150)$('#messages').firstElementChild.remove();$('#messages').scrollTop=$('#messages').scrollHeight;world.speech(t,mine,id)}
 
-const cafeStatus = $('#cafeOrderStatus');
-const cafeItems = $('#cafeItems');
-const cafeOrderTimes = new Map();
-let myCafeOrder = null;
-for (const [item,dish] of Object.entries(cafeMenu)) {
-  const button = document.createElement('button');
-  button.type = 'button';
-  button.dataset.cafeOrder = item;
-  const icon = document.createElement('span');
-  icon.className = 'dish-icon';
-  icon.setAttribute('aria-hidden','true');
-  icon.textContent = dish.icon;
-  const label = document.createElement('span');
-  const title = document.createElement('strong');
-  title.textContent = dish.name;
-  const description = document.createElement('small');
-  description.textContent = dish.description;
-  label.append(title, description);
-  button.append(icon, label);
-  button.onclick = () => orderAtCafe(item);
-  cafeItems.append(button);
+
+const diningUi = {
+  cafe: {items:$('#cafeItems'),status:$('#cafeOrderStatus'),taste:$('#tasteCafe')},
+  restaurant: {items:$('#restaurantItems'),status:$('#restaurantOrderStatus'),taste:$('#tasteRestaurant')}
+};
+const mealAction = $('#mealAction');
+const diningOrderTimes = new Map();
+const setText = (element,value) => {if (element.textContent!==value) element.textContent=value;};
+for (const [venue,menu] of Object.entries(diningMenus)) {
+  const ui = diningUi[venue];
+  ui.taste.onclick = tasteMeal;
+  for (const [item,dish] of Object.entries(menu)) {
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.dataset.diningItem = item;
+    const icon = document.createElement('span');
+    icon.className = 'dish-icon';
+    icon.setAttribute('aria-hidden','true');
+    icon.textContent = dish.icon;
+    const label = document.createElement('span');
+    const title = document.createElement('strong');
+    title.textContent = dish.name;
+    const description = document.createElement('small');
+    description.textContent = dish.description;
+    label.append(title,description);
+    button.append(icon,label);
+    button.onclick = () => orderDish(venue,item);
+    ui.items.append(button);
+  }
+}
+mealAction.onclick = tasteMeal;
+window.addEventListener('dining-taste',tasteMeal);
+
+function updateDining() {
+  let nearbyMeal = null;
+  for (const [venue,ui] of Object.entries(diningUi)) {
+    const order = world.getMeal(venue,client.user?.id);
+    const served = order?.status==='served';
+    const dish = order && diningMenus[venue][order.item];
+    for (const button of ui.items.children) button.disabled = !!order;
+    ui.taste.hidden = !served;
+    if (served) {
+      const near = world.nearMeal(order);
+      setText(ui.status,near ? dish.name+' is ready.' : dish.name+' is ready at the '+order.table+' table.');
+      setText(ui.taste,dish.style==='sip'?'Take a sip':'Eat '+dish.name);
+      if (near) nearbyMeal = dish;
+    } else if (dish) {
+      setText(ui.status,order.status==='eating' ?
+        (dish.style==='sip'?'Sipping ':'Eating ')+dish.name+'…' : dish.name+' is on the way.');
+    }
+  }
+  mealAction.hidden = !nearbyMeal;
+  if (nearbyMeal) setText(mealAction,nearbyMeal.style==='sip'?'Q · Sip':'Q · Eat');
 }
 
-function resetCafeOrderStatus() {
-  myCafeOrder = null;
-  cafeOrderTimes.clear();
-  cafeStatus.textContent = '';
-  for (const button of cafeItems.children) button.disabled = false;
-}
-for (const event of ['room-left','room-ready']) window.addEventListener(event,resetCafeOrderStatus);
-
-function orderAtCafe(item) {
-  const table = world.cafeTable();
-  if (!table) return toast('Go inside Rawh Cafe to order.');
+function orderDish(venue,item) {
+  const spot = world.diningSpot();
+  if (spot?.venue!==venue) return;
   if (!client.connected) return toast('Connect to your room before ordering.');
-  if (myCafeOrder) return;
-  const order = {type:'cafe-order',id:crypto.randomUUID(),table,item};
-  if (!world.placeCafeOrder(order)) {
-    cafeStatus.textContent = 'The attendant is busy. Try again in a moment.';
+  const order = {type:'dining-order',id:crypto.randomUUID(),item,...spot};
+  if (!world.placeDiningOrder({...order,owner:client.user.id})) {
+    setText(diningUi[venue].status,'Your table is full. Finish your order or try the other table.');
     return;
   }
-  myCafeOrder = order.id;
-  for (const button of cafeItems.children) button.disabled = true;
-  const title = cafeMenu[item].name;
-  cafeStatus.textContent = title + ' is on the way.';
+  updateDining();
   $('#activity').hidden = true;
   document.activeElement?.blur();
-  toast(cafeStatus.textContent);
+  toast(diningMenus[venue][item].name+' is on the way.');
   send(order);
 }
 
-window.addEventListener('cafe-served',event=>{
-  const {id,item} = event.detail;
-  if (id !== myCafeOrder) return;
-  myCafeOrder = null;
-  for (const button of cafeItems.children) button.disabled = false;
-  cafeStatus.textContent = cafeMenu[item].name + ' has been served.';
-  if (world.currentVenue() === 'cafe') toast(cafeStatus.textContent);
+function tasteMeal() {
+  const venue = world.diningSpot()?.venue;
+  const order = world.getMeal(venue,client.user?.id);
+  if (order?.status!=='served') return;
+  if (!world.nearMeal(order)) return toast('Move closer to your order at the '+order.table+' table.');
+  if (!world.eatMeal(venue,order.id,client.user.id,true)) return;
+  $('#activity').hidden = true;
+  document.activeElement?.blur();
+  send({type:'dining-taste',id:order.id,venue});
+  updateDining();
+}
+
+for (const event of ['room-left','room-ready']) window.addEventListener(event,()=>{
+  diningOrderTimes.clear();
+  mealAction.hidden = true;
+  for (const ui of Object.values(diningUi)) {
+    ui.status.textContent = '';
+    ui.taste.hidden = true;
+    for (const button of ui.items.children) button.disabled = false;
+  }
+});
+
+window.addEventListener('dining-update',event=>{
+  const {owner,venue,item,status,table} = event.detail;
+  if (owner!==client.user?.id) return;
+  const dish = diningMenus[venue][item];
+  if (status==='served' && world.currentVenue()===venue) {
+    toast(dish.name+' is ready at the '+table+' table. Go to your table and press Q.');
+  }
+  if (status==='finished') setText(diningUi[venue].status,'You finished '+dish.name+'.');
+  else if (status==='cleared') setText(diningUi[venue].status,'The table has been cleared.');
+  updateDining();
+});
+
+const gameHouse = initGameHouse({
+  client,inHouse:()=>world.currentVenue()==='games',showBoard:world.showHouseBoard,notify:toast
 });
 
 const parkButton = $('#parkListen');
@@ -123,27 +173,43 @@ function receive(d,id){
  if(d.type==='stand'){reservations.delete(id);const prev=lastMoves.get(id);if(prev){prev.seat=null;world.remoteMove(prev,id)}}
  if(d.type==='seat-request'&&!guest){const ok=Number.isInteger(d.id)&&lastMoves.has(id)&&world.seatRequest(d.id,id);if(ok){reservations.set(id,d.id);world.reserveSeat(d.id,id)}send({type:'seat-result',to:id,id:d.id,ok})}
  if(d.type==='seat-result'&&fromHost&&d.to===client.user.id){if(d.ok)world.applySeat(d.id);else toast('That seat is occupied. Choose another.')}
- if(d.type==='cafe-order' && typeof d.id==='string' && /^[0-9a-f-]{36}$/.test(d.id) &&
-    typeof d.item==='string' && Object.hasOwn(cafeMenu,d.item) && ['left','right'].includes(d.table)) {
+ if(d.type==='dining-order' && typeof d.id==='string' && /^[0-9a-f-]{36}$/.test(d.id) &&
+    typeof d.venue==='string' && Object.hasOwn(diningMenus,d.venue)) {
    const time = performance.now();
-   if (time - (cafeOrderTimes.get(id) ?? -Infinity) >= 2700 && world.placeCafeOrder(d)) cafeOrderTimes.set(id,time);
+   const key = id+':'+d.venue;
+   if (time - (diningOrderTimes.get(key) ?? -Infinity) >= 2700 &&
+       world.placeDiningOrder({...d,owner:id})) diningOrderTimes.set(key,time);
  }
+ if(d.type==='dining-taste' && typeof d.id==='string' && typeof d.venue==='string') world.eatMeal(d.venue,d.id,id);
+ if(['hello','house-action','house-state'].includes(d.type)) gameHouse.receive(d,id);
  if(d.type==='media-state'&&fromHost)receiveMedia(d);
- if(d.type==='order'&&typeof d.item==='string')message('Ordered '+d.item.slice(0,50),member.name,false,id);
 }
-function openMenu() {
-  const venue = world.currentVenue();
-  $('#activity').hidden = false;
+let cafeTab = 'food';
+function renderVenueMenu(venue) {
+  const cafe = venue==='cafe';
+  const music = cafe && cafeTab==='music';
   $('#venueTitle').textContent = world.destinations[venue]?.name || 'Shared activities';
-  $('#hostlabel').hidden = !world.mediaVenue();
-  $('#foodmenu').hidden = venue !== 'restaurant';
-  $('#cafeMenu').hidden = venue !== 'cafe';
+  $('#hostlabel').hidden = venue!=='cinema' && !music;
+  $('#rawhTabs').hidden = !cafe;
+  $('#cafeFoodTab').setAttribute('aria-pressed',String(!music));
+  $('#cafeMusicTab').setAttribute('aria-pressed',String(music));
+  $('#restaurantMenu').hidden = venue !== 'restaurant';
+  $('#cafeMenu').hidden = !cafe || music;
+  $('#gameMenu').hidden = venue !== 'games';
   $('#parkMenu').hidden = venue !== 'park';
   $('#filmsection').hidden = venue !== 'cinema';
-  $('#musicsection').hidden = venue !== 'music';
+  $('#musicsection').hidden = !music;
   venueMediaHint.hidden = !!venue;
+  if (venue==='games') gameHouse.render();
+}
+function openMenu() {
+  renderVenueMenu(world.currentVenue());
+  updateDining();
+  $('#activity').hidden = false;
   $('#activity').focus();
 }
+$('#cafeFoodTab').onclick=()=>{cafeTab='food';renderVenueMenu('cafe');};
+$('#cafeMusicTab').onclick=()=>{cafeTab='music';renderVenueMenu('cafe');};
 
 let lastMove='',lastMoveAt=0,previousVenue=null;
 window.addEventListener('world-send',e=>{
@@ -158,19 +224,21 @@ window.addEventListener('world-send',e=>{
 window.addEventListener('notice',e=>toast(e.detail));window.addEventListener('venue-menu',openMenu);window.addEventListener('arrive',e=>{$('#placetitle').textContent=world.destinations[e.detail].name;updateMediaVenue()});
 function togglePlaybackControls() {
   if (world.mediaVenue()) togglePanel('player');
-  else toast('Go inside the cinema or Listening Lounge to use playback controls.');
+  else toast('Go inside Moonlight Cinema or Rawh Cafe to use playback controls.');
 }
 $('#view').onclick=world.reset;$('#wave').onclick=()=>{world.speech('👋 Hello!');world.wave();send({type:'wave'})};$('#maptoggle').onclick=()=>togglePanel('map');$('#chattoggle').onclick=()=>togglePanel('chat');$('#playertoggle').onclick=togglePlaybackControls;$('#mediatoggle').onclick=openMenu;$('#closemedia').onclick=()=>{$('#activity').hidden=true;document.activeElement.blur()};$('#quality').onchange=e=>world.quality(e.target.value);$('#screenview').onclick=()=>{world.watch();$('#activity').hidden=true};$('#cinemaMax').onclick=()=>{world.watch();document.activeElement.blur()};
 let pendingMedia=null, appliedMedia=null, guestAudio=true, lastHardSync=0, seekRevision=0, wantsTap=false;
 
 function updateMediaVenue() {
   const venue = world.currentVenue();
+  updateDining();
   parkAudio.update(world.parkVolume());
   if (venue === 'park') {
     const title = parkSongAt().title;
     if (parkTrack.textContent !== title) parkTrack.textContent = title;
   }
   if (venue === previousVenue) return;
+  if (previousVenue==='games') gameHouse.exit();
   previousVenue = venue;
   document.body.dataset.mediaVenue = world.mediaVenue() || '';
   window.dispatchEvent(new Event('media-venue-change'));
@@ -310,7 +378,7 @@ function matchesMediaType(kind) {
   media.pause();
   $('#playbackstatus').textContent = kind === 'video' ?
     'This source has no video. Use a movie file or a direct video link.' :
-    'Choose an audio-only file for the Listening Lounge.';
+    'Choose an audio-only file to play in Rawh Cafe.';
   return false;
 }
 
@@ -372,7 +440,6 @@ $('#demoMovie').onclick=()=>loadMedia('./assets/bunny-demo.mp4','video','Big Buc
 $('#demoMusic').onclick=()=>loadMedia('./assets/evening.wav','audio','Evening in Somewhere · original ambient loop');
 $('#mediaform').onsubmit=e=>{e.preventDefault();loadMedia($('#mediaurl').value,'video','Your selected film')};
 
-document.querySelectorAll('[data-order]').forEach(b=>b.onclick=()=>{if(world.currentVenue()!=='restaurant')return;const item=b.dataset.order;message('Ordered '+item+' ☕',name,true);send({type:'order',item});toast(item+' added to your table · free virtual order')});
 window.somewhereSocial=()=>({room:room?.id,guest,connected:client.connected,memberCount:room?.members.filter(m=>m.state==='approved').length||0,media:{url:media.src,time:media.currentTime,paused:media.paused,rate:media.playbackRate}});
 startRooms();
 
@@ -380,4 +447,7 @@ function cinemaChat(visible){document.body.classList.toggle('cinema-chat-visible
 window.addEventListener('cinema-mode',()=>cinemaChat(false));$('#cinemaChat').onclick=()=>cinemaChat(!document.body.classList.contains('cinema-chat-visible'));$('#cinemaControls').onclick=()=>{cinemaChat(false);togglePlaybackControls()};
 document.querySelector('[data-close-panel="chat"]').addEventListener('click',()=>cinemaChat(false));
 
-$('#chooseFile').onclick=openMenu;
+$('#chooseFile').onclick=()=>{
+  if (world.currentVenue()==='cafe') cafeTab='music';
+  openMenu();
+};

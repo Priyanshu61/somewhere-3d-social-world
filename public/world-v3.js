@@ -7,8 +7,10 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=natural-light';
-import {animateAvatar,turnToward} from './avatar-motion.js?v=park-and-cafe';
-import {buildCafe,buildParkBand,stageOffset} from './venue-life.js?v=park-and-cafe';
+import {animateAvatar,turnToward} from './avatar-motion.js?v=shared-dining';
+import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
+import {buildDiningRoom} from './dining.js?v=shared-dining';
+import {diningMenus} from './cafe-menu.js?v=shared-dining';
 import {parkSongAt} from './park-music.js?v=park-and-cafe';
 
 export const destinations={
@@ -16,7 +18,7 @@ export const destinations={
  restaurant:{name:'Olive & Ember',x:16,z:-11,color:0xe5cd96},
  park:{name:'Willow Park',x:-16,z:17,color:0x73996e},
  cinema:{name:'Moonlight Cinema',x:16,z:17,color:0x414d59},
- music:{name:'Listening Lounge',x:0,z:-38,color:0xbfa6d7}
+ games:{name:'Juniper Game House',x:0,z:-38,color:0xbfa6d7}
 };
 const $=s=>document.querySelector(s),emit=(t,d)=>window.dispatchEvent(new CustomEvent(t,{detail:d}));
 const scene=new T.Scene();
@@ -79,13 +81,52 @@ for(const [x,z,scale] of [[-24,-14,1.14],[-8,-15,.9],[24,-16,1.04],[-24,19,1.18]
 for(const[x,z]of hills){for(let layer=0;layer<3;layer++){const size=12-layer*3;box(size,1.1,size,grass,x,layer*1.05+.35,z)}colliders.push({x,z,w:12,d:12})}
 function chair(id,x,z,r=0,c=0x8b7561){const g=new T.Group();g.position.set(x,0,z);g.rotation.y=r;scene.add(g);box(.72,.16,.72,c,0,.55,0,g,.07);box(.72,.7,.15,c,0,.98,-.29,g,.06);for(let a of [-.27,.27])for(let b of [-.27,.27])cyl(.035,.5,0x39443e,a,.25,b,g);seats.push({id:seats.length,venue:id,x,z,r,exit:{x:x+Math.sin(r)*.9,z:z+Math.cos(r)*.9}})}function lamp(x,z){cyl(.045,4.5,0x394740,x,2.2,z);cyl(.3,.12,0x2b3b35,x,4.45,z);sphere(.17,new T.MeshStandardMaterial({color:0xffe4b1,emissive:0xffcc7b,emissiveIntensity:2}),x,4.3,z)}for(let z=-45;z<=45;z+=12)for(let x of [-5,5])lamp(x,z);
 for(const[id,v]of Object.entries(destinations)){const{x,z,color}=v;box(13,.15,13,id==='park'?grass:stone,x,.02,z);if(id==='park'){box(2.9,.018,13,stone,x,.102,z);box(6.5,.018,1.8,stone,x,.104,z);for(let a of [-4.5,4.5])for(let b of [-4.5,4.5])tree(x+a,z+b);for(let i=0;i<4;i++)chair(id,x-2+i*1.2,z+.6,Math.PI,0x8e795b);sign(v.name,x-3.56,2.45,z+4.8,'THE WILLOW TRIO').scale.set(.65,.67,1);continue}obstacle(12,4.8,.35,color,x,2.4,z-5.7);obstacle(.35,4.8,11.4,color,x-6,2.4,z);obstacle(.35,4.8,11.4,color,x+6,2.4,z);for(let s of [-1,1]){obstacle(4.7,1,.3,color,x+s*3.65,.5,z+5.7);obstacle(4.7,.6,.3,color,x+s*3.65,4.5,z+5.7);box(4.7,3.2,.08,new T.MeshPhysicalMaterial({color:0xbdd2ce,transparent:true,opacity:.2,roughness:.1,metalness:.15,side:T.DoubleSide}),x+s*3.65,2.6,z+5.7);for(let k of [-2.2,0,2.2])box(.06,3.3,.12,0x38483e,x+s*3.65+k,2.6,z+5.7)}for(const trimSide of [-1,1])box(4.7,.15,.45,0xe0d3ba,x+trimSide*3.65,1.02,z+5.8);box(12.2,.15,.45,0xe0d3ba,x,4.15,z+5.8);box(2.5,.2,.4,0x354d41,x,4.2,z+5.7);for(let a of [-1.25,1.25])box(.13,4.2,.4,wood,x+a,2.1,z+5.7);sign(v.name,x,5.8,z+5.95,id==='cinema'?'A SCREEN. YOUR PEOPLE. YOUR EVENING.':'MAKE YOURSELF AT HOME');roofs.push({mesh:box(12.5,.3,12,0x396b65,x,4.95,z),v});box(11.5,.1,11,id==='cinema'?0x35313c:wood,x,.13,z);
- if(id==='cinema'){box(10,4,.25,0x121b23,x,2.7,z-5.35);screen=mesh(new T.PlaneGeometry(9.6,5.4),new T.MeshBasicMaterial({map:textTexture('Moonlight Cinema','CHOOSE A FILM · PRESS F AT YOUR SEAT')}),x,2.7,z-5.18);screen.scale.y=.65;for(let row=0;row<3;row++)for(let side of [-1,1])for(let col=0;col<2;col++)chair(id,x+side*(1.5+col*1.15),z-1+row*1.8,Math.PI,0x673e49);for(let side of [-1,1]){box(.2,3.5,10,0x382a36,x+side*5.75,2,z);for(let k=0;k<5;k++)box(.06,.04,.6,new T.MeshStandardMaterial({color:0xe2ba71,emissive:0xe2ba71,emissiveIntensity:2}),x+side*5.5,.2,z-3+k*1.7)}screenLight=new T.PointLight(0xa7cde4,0,14,1.5);screenLight.position.set(x,3,z-3);scene.add(screenLight)}else{obstacle(7,1.1,1.1,wood,x,.7,z-4.5);box(7.2,.15,1.3,0xddd7c7,x,1.3,z-4.5);for(let i=-2;i<=2;i++){cyl(.12,.25,0xe9e3d4,x+i,1.5,z-4.5);box(.5,.08,.4,wood,x+i,2.5,z-5.35)}for(let a of [-3,3]){const table=cyl(.95,.12,wood,x+a,1.05,z);cyl(.09,.9,0x37443d,x+a,.5,z);colliders.push({x:x+a,z,w:1.9,d:1.9});cameraObjects.push(table);chair(id,x+a,z+1.4,Math.PI);chair(id,x+a,z-1.4,0);cyl(.1,.15,0xf3e8d0,x+a,1.2,z);sphere(.18,0x6c8a59,x+a+.35,1.43,z)}box(.9,1.6,.6,0x3e5e51,x-4.8,.9,z-3,scene,.15);box(.65,.65,.05,0xe2be76,x-4.8,1.15,z-2.65);sign('♫',x-4.8,1.4,z-2.6).scale.setScalar(.11);for(let a of [-3,3]){cyl(.025,1.2,0x343c33,x+a,4.3,z);mesh(new T.ConeGeometry(.45,.3,24,1,true),new T.MeshStandardMaterial({color:0xb68c52,side:T.DoubleSide}),x+a,3.65,z);sphere(.12,new T.MeshStandardMaterial({color:0xffe1a5,emissive:0xffc77a,emissiveIntensity:1.5}),x+a,3.6,z)}}const interiorLight=new T.PointLight(id==='cinema'?0xa5b5d7:0xffddb0,id==='cinema'?3:10,13,1.5);interiorLight.position.set(x,3.8,z);scene.add(interiorLight);lamp(x-6.5,z+6);lamp(x+6.5,z+6)}
+ if(id==='cinema'){box(10,4,.25,0x121b23,x,2.7,z-5.35);screen=mesh(new T.PlaneGeometry(9.6,5.4),new T.MeshBasicMaterial({map:textTexture('Moonlight Cinema','CHOOSE A FILM · PRESS F AT YOUR SEAT')}),x,2.7,z-5.18);screen.scale.y=.65;for(let row=0;row<3;row++)for(let side of [-1,1])for(let col=0;col<2;col++)chair(id,x+side*(1.5+col*1.15),z-1+row*1.8,Math.PI,0x673e49);for(let side of [-1,1]){box(.2,3.5,10,0x382a36,x+side*5.75,2,z);for(let k=0;k<5;k++)box(.06,.04,.6,new T.MeshStandardMaterial({color:0xe2ba71,emissive:0xe2ba71,emissiveIntensity:2}),x+side*5.5,.2,z-3+k*1.7)}screenLight=new T.PointLight(0xa7cde4,0,14,1.5);screenLight.position.set(x,3,z-3);scene.add(screenLight)}else{obstacle(7,1.1,1.1,wood,x,.7,z-4.5);box(7.2,.15,1.3,0xddd7c7,x,1.3,z-4.5);for(let i=-2;i<=2;i++){cyl(.12,.25,0xe9e3d4,x+i,1.5,z-4.5);box(.5,.08,.4,wood,x+i,2.5,z-5.35)}for(let a of [-3,3]){const table=cyl(.95,.12,wood,x+a,1.05,z);cyl(.09,.9,0x37443d,x+a,.5,z);colliders.push({x:x+a,z,w:1.9,d:1.9});cameraObjects.push(table);chair(id,x+a,z+1.4,Math.PI);chair(id,x+a,z-1.4,0);if(a!==3||id!=='games'){cyl(.1,.15,0xf3e8d0,x+a,1.2,z);sphere(.18,0x6c8a59,x+a+.35,1.43,z)}}decorateVenue(id,x,z);for(let a of [-3,3]){cyl(.025,1.2,0x343c33,x+a,4.3,z);mesh(new T.ConeGeometry(.45,.3,24,1,true),new T.MeshStandardMaterial({color:0xb68c52,side:T.DoubleSide}),x+a,3.65,z);sphere(.12,new T.MeshStandardMaterial({color:0xffe1a5,emissive:0xffc77a,emissiveIntensity:1.5}),x+a,3.6,z)}}const interiorLight=new T.PointLight(id==='cinema'?0xa5b5d7:0xffddb0,id==='cinema'?3:10,13,1.5);interiorLight.position.set(x,3.8,z);scene.add(interiorLight);lamp(x-6.5,z+6);lamp(x+6.5,z+6)}
 
 
 const flowerMaterial=new T.MeshStandardMaterial({roughness:.7}),petals=new T.InstancedMesh(new T.SphereGeometry(.065,7,5),flowerMaterial,600),centers=new T.InstancedMesh(new T.SphereGeometry(.055,7,5),material(0xf8d153),120);const transform=new T.Object3D();let petalIndex=0,centerIndex=0;
+
+function decorateVenue(id,x,z) {
+  if (id==='cafe') {
+    box(1.14,.78,.5,0x344b42,x+4.73,.69,z-2.62,scene,.065);
+    box(.95,.08,.46,0x987657,x+4.73,1.12,z-2.62,scene,.02);
+    const record = cyl(.173,.016,0x272b2b,x+4.68,1.169,z-2.62);
+    cyl(.057,.022,0xdba663,record.position.x,1.18,record.position.z);
+    box(.126,.03,.014,0xc2b690,x+4.98,1.18,z-2.57,scene,.003).rotation.y=.46;
+    for (const speakerX of [x+4.06,x+5.38]) {
+      box(.31,.63,.28,0x293c33,speakerX,1.43,z-2.64,scene,.035);
+      const speaker = cyl(.091,.017,0x151e1a,speakerX,1.45,z-2.49);
+      speaker.rotation.x=Math.PI/2;
+    }
+    sign('Listening corner',x+3.65,2.15,z-2.92).scale.set(.355,.38,1);
+    return;
+  }
+  if (id==='restaurant') {
+    for (const height of [1.82,2.43]) {
+      box(3.7,.11,.53,wood,x,height,z-5.1,scene,.027);
+      for (const shift of [-1.35,-.68,0,.68,1.35]) {
+        cyl(.153,.077,height>2?0xc27252:0xe7dcc8,x+shift,height+.087,z-5.04);
+        cyl(.119,.086,0xe9d6b8,x+shift,height+.155,z-5.04);
+      }
+    }
+    box(1.6,.24,.76,0x364039,x+2.36,1.49,z-4.42,scene,.035);
+    for (const offset of [-.32,.32]) {
+      cyl(.207,.076,0x262e28,x+2.36+offset,1.646,z-4.42);
+      cyl(.167,.14,0x9c6144,x+2.36+offset,1.742,z-4.42);
+    }
+    return;
+  }
+  for (const height of [1.7,2.28,2.86]) {
+    box(4.2,.115,.62,0x7f604a,x,height,z-5.05,scene,.025);
+    for (const [index,color] of [0xe2a662,0x9485b5,0x83a38c,0xc87969,0xd7c39a,0x7295aa].entries()) {
+      const game = box(.49,.22,.36,color,x-1.67+index*.66,height+.165,z-4.97,scene,.026);
+      game.rotation.y=Math.sin(index*2.8+height)*.12;
+    }
+  }
+}
 for(const[id,v]of Object.entries(destinations)){
  for(const side of [-1,1]){box(2.3,.45,.75,0xe2bc94,v.x+side*4.5,.3,v.z+6.6,scene,.08);box(2.1,.06,.6,0x5c5141,v.x+side*4.5,.55,v.z+6.6);for(let i=0;i<9;i++){const x=v.x+side*4.5-.9+i*.22,z=v.z+6.6+(i%2?.13:-.12),y=.74+(i%3)*.06;transform.position.set(x,y,z);transform.scale.set(1,1,1);transform.updateMatrix();centers.setMatrixAt(centerIndex++,transform.matrix);for(let n=0;n<5;n++){transform.position.set(x+Math.cos(n*1.257)*.075,y,z+Math.sin(n*1.257)*.075);transform.scale.set(1,.5,1);transform.updateMatrix();petals.setMatrixAt(petalIndex,transform.matrix);petals.setColorAt(petalIndex++,new T.Color([0xf17c97,0xb38be5,0xffb65c,0xf2f5dd][i%4]))}}}
- if(id!=='park'&&id!=='cinema'){for(let i=-5;i<=5;i++){const awning=box(.95,.12,1.4,i%2?0xfff3d5:id==='music'?0x9f81c9:0xe88875,v.x+i,4.1,v.z+6.1);awning.rotation.x=-.12}for(let i=-5;i<=5;i++)sphere(.055,new T.MeshStandardMaterial({color:0xffe2a0,emissive:0xffbe62,emissiveIntensity:1}),v.x+i,3.85-Math.cos(i*.28)*.25,v.z+6.5)}
+ if(id!=='park'&&id!=='cinema'){for(let i=-5;i<=5;i++){const awning=box(.95,.12,1.4,i%2?0xfff3d5:id==='games'?0x9f81c9:0xe88875,v.x+i,4.1,v.z+6.1);awning.rotation.x=-.12}for(let i=-5;i<=5;i++)sphere(.055,new T.MeshStandardMaterial({color:0xffe2a0,emissive:0xffbe62,emissiveIntensity:1}),v.x+i,3.85-Math.cos(i*.28)*.25,v.z+6.5)}
 }
 petals.count=petalIndex;centers.count=centerIndex;scene.add(petals,centers);
 vegetation.finish();
@@ -110,6 +151,9 @@ function avatar(color,{backpack=true,apron}={}) {
  const head=sphere(.235,skin,0,1.83,0,headModel);head.scale.set(.91,1.12,.9);sphere(.045,skin,0,1.8,.222,headModel).scale.set(.65,.8,1);
  const eyes=[];for(const side of [-1,1]){sphere(.054,skin,side*.215,1.81,0,headModel).scale.set(.7,1,.6);const eye=new T.Group();eye.position.set(side*.085,1.85,.192);headModel.add(eye);sphere(.037,0xfdf7e9,0,0,0,eye).scale.z=.4;sphere(.022,0x283e35,0,0,.015,eye).scale.z=.5;sphere(.007,0xffffff,-.007,.01,.026,eye);eyes.push(eye);const brow=box(.075,.014,.016,0x49332d,side*.085,1.912,.192,headModel,.006);brow.rotation.z=side*.1;}
  const smile=mesh(new T.TorusGeometry(.052,.007,5,16,Math.PI),0x824b3c,0,1.733,.207,headModel);smile.rotation.z=Math.PI;
+ const mouth=sphere(1,0x563637,0,1.731,.213,headModel);
+ mouth.scale.set(.039,.023,.016);
+ mouth.visible=false;
  const hairGroups={};for(const kind of ['swept','curly','bun']){const group=new T.Group();headModel.add(group);hairGroups[kind]=group;const crown=sphere(.24,hairMaterial,0,1.96,-.045,group);crown.scale.set(1,.65,.94);if(kind==='swept'){for(let i=0;i<4;i++){const lock=sphere(.095,hairMaterial,-.15+i*.075,1.995+Math.sin(i)*.025,.08,group);lock.scale.set(1.25,.65,1)}}else if(kind==='curly'){for(let i=0;i<12;i++)sphere(.073,hairMaterial,Math.cos(i*2.4)*.185,2.01+(i%3)*.025,Math.sin(i*2.4)*.17,group)}else{sphere(.125,hairMaterial,0,2.17,-.1,group);cyl(.07,.025,0xedb76b,0,2.09,-.1,group)}group.visible=kind==='swept'}
  if (backpack) {
   box(.34,.39,.15,0x405b62,0,1.22,-.25,g,.07);
@@ -147,7 +191,7 @@ function avatar(color,{backpack=true,apron}={}) {
   sphere(.077,skin,0,-.24,.02,elbow);
   limbs.push({leg,shin,arm,elbow});
  }
- root.userData={rig:g,head:headRig,limbs,eyes,cloth,skin,hairMaterial,hairGroups,
+ root.userData={rig:g,head:headRig,limbs,eyes,mouth,smile,cloth,skin,hairMaterial,hairGroups,
   appearance:{outfit:'coral',skin:'warm',hair:'swept'},waveUntil:0,stride:0,idleOffset:Math.random()*6};
  return root;
 }
@@ -165,9 +209,36 @@ let yaw=0, pitch=.26, distance=6.5, dragging=false, immersive=false, snapCamera=
 let jumpHeight=0, jumpSpeed=0, landing=0, pace=0;
 
 const venueObjects={scene,box,cyl,sphere,mesh,sign,avatar,obstacle};
-const cafe=buildCafe(venueObjects,destinations.cafe,order=>emit('cafe-served',order));
+const diningRooms=Object.fromEntries(['cafe','restaurant'].map(id=>[
+  id,buildDiningRoom(venueObjects,id,destinations[id],order=>emit('dining-update',order))
+]));
+const diningServices=Object.values(diningRooms);
 const playBand=buildParkBand(venueObjects,destinations.park);
 for (const {mesh:roof} of roofs) cameraObjects.push(roof);
+
+const board=new T.Group();
+board.position.set(destinations.games.x+3,1.119,destinations.games.z);
+scene.add(board);
+box(1.16,.062,1.16,0x4f3d32,0,0,0,board,.038);
+const boardPieces=Array.from({length:9},(_,index)=>{
+  const x=(index%3-1)*.337,z=(Math.floor(index/3)-1)*.337;
+  box(.315,.02,.315,index%2?0xe2c797:0xf0dcb1,x,.034,z,board,.027);
+  const cross=new T.Group();
+  cross.position.set(x,.061,z);
+  board.add(cross);
+  for (const side of [-1,1]) box(.023,.022,.214,0x316956,0,0,0,cross,.009).rotation.y=side*Math.PI/4;
+  const ring=mesh(new T.TorusGeometry(.088,.013,8,22),0xb96d4b,x,.062,z,board);
+  ring.rotation.x=-Math.PI/2;
+  cross.visible=ring.visible=false;
+  return {cross,ring};
+});
+
+export function showHouseBoard(state) {
+  for (const [index,{cross,ring}] of boardPieces.entries()) {
+    cross.visible=state[index]==='X';
+    ring.visible=state[index]==='O';
+  }
+}
 
 export function setRole(value){host=value}
 
@@ -248,6 +319,7 @@ function resetMotion() {
 }
 
 export function applySeat(id) {
+  if (me.userData.meal) return false;
   if (id===null) {
     if (seatId===null) return true;
     const seat=seats[seatId];
@@ -283,6 +355,7 @@ export function applySeat(id) {
 }
 
 export function leaveSeat() {
+  if (me.userData.meal) return emit('notice','Finish eating, then you can stand.');
   if (seatId===null) return;
   const venue=destinations[seats[seatId].venue];
   if (!applySeat(null)) {
@@ -304,12 +377,34 @@ export function currentVenue(x=me.position.x,z=me.position.z) {
   return null;
 }
 
-export function cafeTable() {
-  if (currentVenue()!=='cafe') return null;
-  return me.position.x < destinations.cafe.x ? 'left' : 'right';
+export function diningSpot() {
+  const venue=currentVenue();
+  if (!Object.hasOwn(diningRooms,venue)) return null;
+  const place=destinations[venue];
+  return {venue,table:me.position.x<place.x?'left':'right',side:me.position.z>=place.z?'front':'back'};
 }
 
-export function placeCafeOrder(order){return cafe.place(order)}
+export function placeDiningOrder(order) {
+  if (!Object.hasOwn(diningRooms,order.venue) || typeof order.item!=='string' ||
+      !Object.hasOwn(diningMenus[order.venue],order.item) ||
+      !['left','right'].includes(order.table) || !['front','back'].includes(order.side)) return false;
+  return diningRooms[order.venue].place(order);
+}
+
+export function getMeal(venue,owner) {return diningRooms[venue]?.mealFor(owner)}
+
+export function nearMeal(order) {
+  if (currentVenue()!==order.venue || jumpHeight>0) return false;
+  const place=destinations[order.venue];
+  return Math.hypot(me.position.x-place.x-(order.table==='left'?-3:3),me.position.z-place.z)<2.2;
+}
+
+export function eatMeal(venue,id,owner,local=false) {
+  if (!Object.hasOwn(diningRooms,venue)) return false;
+  const accepted=diningRooms[venue].requestMeal(id,owner,()=>local?me:remotes.get(owner)?.avatar);
+  if (accepted && local) resetMotion();
+  return accepted;
+}
 
 export function parkVolume() {
   if (currentVenue()!=='park') return 0;
@@ -319,6 +414,7 @@ export function parkVolume() {
 }
 
 function interact() {
+  if (me.userData.meal) return;
   if (seatId!==null) return applySeat(null);
   if (jumpHeight>0) return;
   const seat=seats.filter(s=>Math.hypot(me.position.x-s.x,me.position.z-s.z)<2.3 &&
@@ -355,7 +451,7 @@ function menu() {
 }
 
 function startJump() {
-  if (jumpHeight>0 || jumpSpeed>0) return;
+  if (jumpHeight>0 || jumpSpeed>0 || me.userData.meal) return;
   if (seatId!==null && !applySeat(null)) return;
   if (immersive) watch(false);
   jumpSpeed=5.7;
@@ -370,6 +466,7 @@ window.addEventListener('keydown',event=>{
   if (key===' ' && event.target.closest?.('button,a,summary')) return;
   const walking=paceKeys.has(key);
   if (walking || key===' ') event.preventDefault();
+  if (me.userData.meal && (walking || key===' ' || key==='e')) return;
   if (immersive && (walking || key==='e')) watch(false);
   if (walking && seatId!==null && !applySeat(null)) return;
   if (walking || key==='shift') keys.add(key);
@@ -377,6 +474,7 @@ window.addEventListener('keydown',event=>{
   if (key===' ') startJump();
   if (key==='e') interact();
   if (key==='f') menu();
+  if (key==='q') emit('dining-taste');
 });
 window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur',()=>keys.clear());
@@ -403,7 +501,7 @@ renderer.domElement.addEventListener('wheel',event=>{
 document.querySelectorAll('[data-key]').forEach(button=>{
   button.onpointerdown=event=>{
     event.preventDefault();
-    if (menuOpen()) return;
+    if (menuOpen() || me.userData.meal) return;
     button.setPointerCapture(event.pointerId);
     if (seatId!==null && !applySeat(null)) return;
     keys.add(button.dataset.key);
@@ -467,7 +565,11 @@ map.onclick=event=>{
 function updatePlayer(dt,time) {
   const seated=seatId!==null;
   const oldX=me.position.x, oldZ=me.position.z;
-  if (!seated) {
+  const meal=me.userData.meal;
+  if (!seated && meal) {
+    velocity.set(0,0,0);
+    turnToward(me,Math.atan2(meal.tableX-oldX,meal.tableZ-oldZ),dt);
+  } else if (!seated) {
     direction.set(Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),
       0,Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup')));
     if (direction.lengthSq()) direction.normalize().applyAxisAngle(up,yaw);
@@ -564,7 +666,7 @@ function frame(time) {
   const seconds=time/1000;
   sky.cloudOffset.value=time*.000019;
   updatePlayer(dt,seconds);
-  cafe.update(dt,seconds);
+  for (const room of diningServices) room.update(dt,seconds);
   const park=destinations.park;
   if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) playBand(parkSongAt().beat,dt,seconds);
   const venue=currentVenue();
@@ -598,7 +700,7 @@ function frame(time) {
       const target=destinations[goal];
       hint='Walk to '+target.name+' · '+Math.round(Math.hypot(target.x-me.position.x,target.z+5.6-me.position.z))+' m';
     } else if (venue) {
-      hint=venue==='park'?'F · Listen to the band':venue==='cafe'?'F · Order from the menu':'E · Sit / stand · F · Venue menu';
+      hint=venue==='park'?'F · Listen to the band':venue==='games'?'F · Play three in a row':'E · Sit / stand · F · Venue menu';
     }
     $('#interaction').textContent=hint;
   }
@@ -608,15 +710,17 @@ function frame(time) {
 camera.position.set(-16,3.5,13);
 requestAnimationFrame(frame);
 window.somewhereDiagnostics=()=>({
-  player:getState(), friend:remote, peers:[...remotes].map(([id,person])=>({id,...person.state})),
-  cinemaExpanded:immersive, goal, cafe:cafe.getState(), seatCount:seats.length, venue:currentVenue(),
+  player:{...getState(),meal:me.userData.meal?.style || null}, friend:remote,
+  peers:[...remotes].map(([id,person])=>({id,...person.state,meal:person.avatar.userData.meal?.style || null})),
+  cinemaExpanded:immersive, goal, cafe:diningRooms.cafe.getState(),restaurant:diningRooms.restaurant.getState(),
+  board:boardPieces.map(({cross,ring})=>cross.visible?'X':ring.visible?'O':null),seatCount:seats.length, venue:currentVenue(),
   seats:seats.map(seat=>({...seat})), blocked:blocked(me.position.x,me.position.z),
   screenVideo:screen.material.map?.isVideoTexture===true, drawCalls:renderer.info.render.calls
 });
 
 export function resetSession() {
   disconnect();
-  cafe.reset();
+  for (const room of diningServices) room.reset();
   seatId=null;
   resetMotion();
   me.visible=true;
@@ -628,7 +732,7 @@ export function resetSession() {
 
 export function mediaVenue() {
   const venue=currentVenue();
-  return venue==='cinema'||venue==='music'?venue:null;
+  return venue==='cafe'||venue==='cinema'?venue:null;
 }
 
 const cinemaPoster = screen.material;

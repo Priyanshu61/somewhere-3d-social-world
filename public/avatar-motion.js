@@ -19,6 +19,8 @@ export function animateAvatar(avatar, {
   const breath = Math.sin(time * 2.3 + state.idleOffset);
   const blink = (time + state.idleOffset) % 4.7 > 4.59;
   eyes.forEach(eye => eye.scale.y = ease(eye.scale.y, blink ? .1 : 1, blend));
+  state.mouth.visible = false;
+  state.smile.visible = true;
 
   rig.position.y = ease(rig.position.y, seated ? -.35 : airborne ? 0 : bob - .13 * landing, blend);
   rig.rotation.x = ease(rig.rotation.x, seated ? 0 : airborne ? .11 : .08 * strength + .13 * run + .12 * landing, blend);
@@ -63,4 +65,5 @@ export function animateAvatar(avatar, {
     arm.rotation.z = ease(arm.rotation.z, armOut, blend);
     elbow.rotation.x = ease(elbow.rotation.x, bend, blend);
   });
+  state.meal?.apply(state.meal.elapsed);
 }

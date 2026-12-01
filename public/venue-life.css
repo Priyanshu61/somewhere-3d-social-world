@@ -32,6 +32,49 @@
 #parkTrack { margin-left: 4px; }
 #parkListen { margin-top: 10px; }
 #parkListen[aria-pressed="true"] { background: #6a5539; }
+.venue-tabs {
+  clear: both;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin: 12px 0;
+}
+.venue-tabs[hidden], #mealAction[hidden], #tasteCafe[hidden], #tasteRestaurant[hidden] { display: none; }
+.venue-tabs button {
+  border-radius: 8px;
+  padding: 8px 11px;
+  background: #e4ebde;
+  color: #3c5548;
+  font-size: 12px;
+}
+.venue-tabs button[aria-pressed="true"], .travel #mealAction {
+  color: #fff;
+  background: #315c4a;
+}
+.travel #mealAction { white-space: nowrap; }
+#tasteCafe, #tasteRestaurant { margin-top: 6px; }
+#houseBoard {
+  display: grid;
+  grid-template-columns: repeat(3,minmax(0,1fr));
+  gap: 5px;
+  width: min(100%,252px);
+  margin: 14px auto;
+  padding: 7px;
+  border-radius: 13px;
+  background: #635344;
+}
+#houseBoard button {
+  aspect-ratio: 1;
+  border-radius: 6px;
+  font: 700 25px Georgia, serif;
+  background: #f2e2c5;
+  color: #285547;
+}
+#houseBoard button:enabled:hover { background: #dce9da; }
+#houseBoard button[data-mark="O"] { color: #9a5538; }
+#houseBoard .winning { background: #cfe6ca; }
+#houseBoard button:disabled { cursor: default; }
+.game-table-actions { display: flex; gap: 8px; }
 .touchpad #touchJump {
   width: auto;
   min-width: 57px;
