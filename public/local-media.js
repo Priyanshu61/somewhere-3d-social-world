@@ -1,5 +1,7 @@
 import {client} from './rooms.js';
 import {mediaVenue} from './world-v3.js';
+import {createCinemaDownload} from './cinema-download.js';
+import {canStoreFullMovie,openMovieDestination,removeAbandonedMovies} from './cinema-storage.js';
 
 const TRANSFER_LIMIT = 50 * 1024 * 1024;
 const MOVIE_LIMIT = 10_000_000_000;
@@ -10,6 +12,7 @@ const types = {
   flac:'audio/flac', aac:'audio/aac', mp4:'video/mp4', webm:'video/webm', mov:'video/quicktime'
 };
 let source, offer, incoming, selectedFile, selection = 0;
+let buffering = false;
 let queue = Promise.resolve();
 const queued = new Set();
 
@@ -23,17 +26,31 @@ panel.innerHTML = `
   <p id="pickerHelp">You can also drop an audio or video file here, or use the file chooser below.</p>
   <input id="localMedia" aria-describedby="fileHelp fileProgress" type="file" accept="video/*,audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac,.mp4,.webm,.mov">
   <button id="acceptMedia" class="primary" type="button" hidden>Receive shared file</button>
+  <div id="fullMovieOptions" hidden>
+    <label id="shareFullMovieLabel" hidden><input id="shareFullMovie" type="checkbox"> Allow approved room members to buffer a full copy</label>
+    <p id="fullMovieHelp"></p>
+    <button id="bufferFullMovie" class="primary" type="button" hidden>Buffer full movie</button>
+    <button id="removeBufferedMovie" class="soft" type="button" hidden>Remove buffered copy</button>
+    <p id="fullMovieStatus" role="status"></p>
+  </div>
   <p id="fileProgress" role="status"></p>`;
 const filmSection = document.querySelector('#filmsection');
 const musicSection = document.querySelector('#musicsection');
 filmSection.prepend(panel);
-const input = panel.querySelector('input');
+const input = panel.querySelector('#localMedia');
 const browse = panel.querySelector('#browseMedia');
 const label = panel.querySelector('label[for="localMedia"]');
 const accept = panel.querySelector('#acceptMedia');
 const status = panel.querySelector('#fileProgress');
 const help = panel.querySelector('#fileHelp');
 const heading = panel.querySelector('#fileHeading');
+const fullOptions = panel.querySelector('#fullMovieOptions');
+const shareFullMovie = panel.querySelector('#shareFullMovie');
+const shareLabel = panel.querySelector('#shareFullMovieLabel');
+const fullHelp = panel.querySelector('#fullMovieHelp');
+const bufferMovie = panel.querySelector('#bufferFullMovie');
+const removeMovie = panel.querySelector('#removeBufferedMovie');
+const fullStatus = panel.querySelector('#fullMovieStatus');
 const audioFiles = 'audio/*,.mp3,.m4a,.wav,.ogg,.opus,.flac,.aac';
 const movieFiles = 'video/*,.mp4,.webm,.mov';
 const isHost = () => !!client.user && client.room?.hostId === client.user.id;
@@ -45,6 +62,61 @@ function movieFingerprint(file) {
   const offsets = [0, Math.floor((file.size - SAMPLE) / 2), file.size - SAMPLE];
   const samples = offsets.map(offset => file.slice(offset, offset + SAMPLE));
   return new Blob(samples).arrayBuffer().then(digest);
+}
+
+const fileHash = (file,localCopy) => localCopy ? movieFingerprint(file) : file.arrayBuffer().then(digest);
+const formatSize = bytes => bytes>=1_000_000_000 ?
+  (bytes/1_000_000_000).toFixed(1)+' GB' : (bytes/1_000_000).toFixed(1)+' MB';
+let lastProgressAt = 0;
+const cinemaDownload = createCinemaDownload({
+  client,
+  inCinema:()=>mediaVenue()==='cinema',
+  openDestination:openMovieDestination,
+  onProgress(bytes,total) {
+    const now = performance.now();
+    if (bytes!==total && now-lastProgressAt<500) return;
+    lastProgressAt = now;
+    fullStatus.textContent = bytes===total ? 'Checking the complete movie…' :
+      'Buffering '+(100*bytes/total).toFixed(1)+'% · '+formatSize(bytes)+' of '+formatSize(total);
+  },
+  async onComplete(movie,blob,destination,signal) {
+    if (blob.size!==movie.size || await fileHash(blob,movie.localCopy)!==movie.hash) {
+      throw Error('The movie could not be verified. Try buffering it again.');
+    }
+    if (signal?.aborted || !buffering || offer?.id!==movie.id) throw Error('Buffering was canceled.');
+    buffering = false;
+    joinPlayback(movie.id,blob.slice(0,blob.size,movie.mime),()=>destination.abort());
+    fullStatus.textContent = 'Full movie ready. Playback follows your host.';
+    updatePicker();
+  },
+  onError(error) {
+    buffering = false;
+    fullStatus.textContent = error?.name==='QuotaExceededError' ?
+      'Browser storage filled up. Free up disk space and try again.' :
+      String(typeof error==='string' ? error : error?.message || 'Transfer interrupted. Try Buffer full movie again.');
+    updatePicker();
+  }
+});
+
+function updateFullOptions(venue) {
+  const host = isHost();
+  const hostVideo = host && source?.mime.startsWith('video/');
+  const available = !host && offer?.fullBuffer;
+  const ready = !host && !!selectedFile?.dispose && selectedFile.id===offer?.id;
+  const supported = typeof RTCPeerConnection==='function' && canStoreFullMovie();
+  fullOptions.hidden = venue!=='cinema' || !(hostVideo || available || ready);
+  shareLabel.hidden = !hostVideo;
+  shareFullMovie.checked = !!source?.fullBuffer;
+  bufferMovie.hidden = !available || selectedFile?.id===offer?.id;
+  bufferMovie.disabled = !supported || !!incoming;
+  bufferMovie.textContent = buffering ? 'Cancel buffering' : 'Buffer full movie';
+  removeMovie.hidden = !ready;
+  fullHelp.textContent = hostVideo ?
+    'This sends the original file to approved guests who ask for it. Keep this tab open. Pause at the start if you want to wait for everyone.' :
+    ready ? 'The copy stays in this browser until you remove it, change movies, or leave the room.' :
+    available && supported ?
+      'Wait for the full '+formatSize(offer.size)+' copy to finish before watching. This uses free space on your device.' :
+      'Full movie buffering requires browser storage and a peer connection. Try Chrome or Edge.';
 }
 
 function updatePicker() {
@@ -66,8 +138,46 @@ function updatePicker() {
   label.textContent = matching ? 'Choose your copy of ' + offer.name :
     isHost() ? 'Choose a file from your device' : 'Shared playback is controlled by your room host';
   browse.textContent = matching ? 'Choose my copy of the movie' : venue === 'cinema' ? 'Browse video files' : 'Browse audio files';
-  accept.hidden = !offer || !!offer.localCopy || selectedFile?.id === offer.id ||
+  accept.hidden = !offer || !!offer.localCopy || (offer.fullBuffer && !incoming) || selectedFile?.id === offer.id ||
     venue !== (offer.mime.startsWith('video/') ? 'cinema' : 'cafe');
+  updateFullOptions(venue);
+}
+
+shareFullMovie.onchange = () => {
+  if (!isHost() || mediaVenue()!=='cinema' || !source?.mime.startsWith('video/')) return;
+  source.fullBuffer = shareFullMovie.checked;
+  source.bufferRevision++;
+  cinemaDownload.setSource(source.fullBuffer ? source : null);
+  announce();
+  fullStatus.textContent = source.fullBuffer ? 'Friends can now choose Buffer full movie.' : '';
+};
+bufferMovie.onclick = () => {
+  if (buffering) {
+    stopBuffering('Buffering canceled.');
+    updatePicker();
+    return;
+  }
+  if (isHost() || !offer?.fullBuffer || mediaVenue()!=='cinema') return;
+  buffering = true;
+  lastProgressAt = 0;
+  fullStatus.textContent = 'Connecting to the host…';
+  window.dispatchEvent(new Event('local-movie-buffer-start'));
+  updatePicker();
+  cinemaDownload.start(offer);
+};
+removeMovie.onclick = () => {
+  if (!selectedFile?.dispose) return;
+  const {id} = selectedFile;
+  releaseFile();
+  window.dispatchEvent(new CustomEvent('local-media-removed',{detail:{id}}));
+  fullStatus.textContent = 'Buffered copy removed.';
+  updatePicker();
+};
+
+function stopBuffering(message='') {
+  buffering = false;
+  cinemaDownload.cancel();
+  fullStatus.textContent = message;
 }
 
 browse.onkeydown = event => {
@@ -106,22 +216,31 @@ export function clearFileOffer() {
   reset();
 }
 
-function saveFile(id, blob) {
-  if (selectedFile) URL.revokeObjectURL(selectedFile.url);
+function releaseFile() {
+  if (!selectedFile) return;
+  const {url,dispose} = selectedFile;
+  selectedFile = null;
+  URL.revokeObjectURL(url);
+  dispose?.().catch(()=>{});
+}
+
+function saveFile(id, blob, dispose) {
+  releaseFile();
   const url = URL.createObjectURL(blob);
-  selectedFile = {id, url};
+  selectedFile = {id, url, dispose};
   return url;
 }
 
 function announce() {
   if (!source) return;
-  const {id, name, size, mime, hash, localCopy} = source;
-  client.send({type:'file-offer', id, name, size, mime, hash, localCopy}).catch(() => {});
+  const {id, name, size, mime, hash, localCopy, fullBuffer, bufferRevision} = source;
+  client.send({type:'file-offer', id, name, size, mime, hash, localCopy, fullBuffer, bufferRevision}).catch(() => {});
 }
 
-function joinPlayback(id, blob) {
-  saveFile(id, blob);
-  accept.hidden = true;
+function joinPlayback(id, blob, dispose) {
+  if (!dispose && buffering) stopBuffering();
+  saveFile(id, blob, dispose);
+  updatePicker();
   status.textContent = 'File ready. Joining shared playback.';
   window.dispatchEvent(new CustomEvent('local-media-received', {detail:{id}}));
 }
@@ -163,7 +282,7 @@ async function selectFile(file) {
   const blob = file.type === mime ? file : file.slice(0, file.size, mime);
   status.textContent = (host ? 'Preparing ' : 'Checking ') + file.name + '…';
   try {
-    const hash = localCopy ? await movieFingerprint(file) : await digest(await blob.arrayBuffer());
+    const hash = await fileHash(blob,localCopy);
     if (attempt !== selection || client.room?.id !== room || (!host && offer !== movieOffer)) return;
     if (mediaVenue() !== venue) {
       status.textContent = 'Return to the hall and select the file again.';
@@ -179,8 +298,11 @@ async function selectFile(file) {
     }
     const id = crypto.randomUUID();
     const name = file.name.slice(0, 160);
-    source = {id, blob, name, size:file.size, mime, hash, localCopy};
+    cinemaDownload.setSource(null);
+    source = {id, blob, name, size:file.size, mime, hash, localCopy, fullBuffer:false, bufferRevision:0};
+    fullStatus.textContent = '';
     const url = saveFile(id, blob);
+    updatePicker();
     announce();
     status.textContent = localCopy ? 'Movie ready. Friends can choose Watch live, or use their own copy as a fallback.' :
       'File ready. Friends can receive it from Activities.';
@@ -194,6 +316,7 @@ function interruptTransfer(message) {
   incoming = null;
   accept.disabled = false;
   status.textContent = message;
+  updatePicker();
 }
 
 accept.onclick = async () => {
@@ -201,6 +324,7 @@ accept.onclick = async () => {
   if (mediaVenue() !== (offer.mime.startsWith('video/') ? 'cinema' : 'cafe')) return;
   const transfer = incoming = {...offer, parts:[], sizeReceived:0, index:0};
   accept.disabled = true;
+  updatePicker();
   status.textContent = 'Waiting for the host to send the file…';
   const sent = await client.send({type:'file-request', id:offer.id}).catch(() => false);
   if (!sent && incoming === transfer) interruptTransfer('Could not request the file. Reconnect and try Receive again.');
@@ -212,18 +336,35 @@ function handleOffer(data) {
   if (!/^[0-9a-f-]{36}$/.test(id) || !Number.isSafeInteger(size) || size <= 0 || size > limit ||
       typeof mime !== 'string' || !/^(audio|video)\//.test(mime) || !/^[0-9a-f]{64}$/.test(hash) ||
       (localCopy && (localCopy !== true || size <= TRANSFER_LIMIT || !mime.startsWith('video/')))) return;
-  if (offer?.id === id) return;
-  offer = {id, size, mime, hash, localCopy, name:String(data.name).slice(0, 160)};
+  const fullBuffer = data.fullBuffer===true && mime.startsWith('video/');
+  const bufferRevision = Number.isSafeInteger(data.bufferRevision) ? data.bufferRevision : 0;
+  if (offer?.id === id) {
+    if (bufferRevision<=offer.bufferRevision) return;
+    offer.fullBuffer = fullBuffer;
+    offer.bufferRevision = bufferRevision;
+    if (!fullBuffer && buffering) stopBuffering('The host stopped sharing the full movie.');
+    if (!incoming && selectedFile?.id!==id) status.textContent = offerHelp(offer);
+    updatePicker();
+    return;
+  }
+  stopBuffering();
+  if (selectedFile?.dispose) releaseFile();
+  offer = {id, size, mime, hash, localCopy, fullBuffer, bufferRevision, name:String(data.name).slice(0, 160)};
   incoming = null;
   updatePicker();
   accept.disabled = false;
   accept.textContent = 'Receive ' + offer.name;
-  status.textContent = localCopy ? 'Use your own copy if the live stream is unavailable.' :
-    'Shared file: ' + (size / 1048576).toFixed(1) + ' MB. Choose Receive to play it.';
+  status.textContent = offerHelp(offer);
   const hall = mime.startsWith('video/') ? 'Moonlight Cinema' : 'Rawh Cafe';
   window.dispatchEvent(new CustomEvent('notice', {detail:localCopy ?
     'Your host opened a movie. Enter Moonlight Cinema and open Activities.' :
     'Your host shared a file. Open Activities in ' + hall + ' to receive it.'}));
+}
+
+function offerHelp(movie) {
+  if (movie.fullBuffer) return '';
+  return movie.localCopy ? 'Use your own copy if the live stream is unavailable.' :
+    'Shared file: '+formatSize(movie.size)+'. Choose Receive to play it.';
 }
 
 function sendFile(to, id) {
@@ -291,14 +432,17 @@ window.addEventListener('room-data', event => {
 
 function reset() {
   selection++;
-  if (selectedFile) URL.revokeObjectURL(selectedFile.url);
-  selectedFile = source = offer = incoming = null;
+  stopBuffering();
+  cinemaDownload.setSource(null);
+  releaseFile();
+  source = offer = incoming = null;
   accept.hidden = true;
   status.textContent = '';
   updatePicker();
 }
 window.addEventListener('room-left', reset);
 window.addEventListener('room-ready', reset);
+window.addEventListener('pagehide', event=>{ if (!event.persisted) reset(); });
 window.addEventListener('room-roster', updatePicker);
 window.addEventListener('media-venue-change', updatePicker);
 window.addEventListener('room-connected', () => { if (isHost()) announce(); });
@@ -306,3 +450,4 @@ window.addEventListener('room-disconnected', () => {
   if (incoming) interruptTransfer('Transfer interrupted. Reconnect and try Receive again.');
 });
 updatePicker();
+removeAbandonedMovies();

@@ -33,7 +33,11 @@ Inside Moonlight Cinema, the host opens **Activities → Browse video files** an
 
 The host’s browser reads the movie locally and streams its picture and sound over an encrypted direct connection. Watch quality depends on the host’s upload speed and device. Some networks block direct connections. When that happens, use a direct HTTPS video link, **Receive** for a small file, or **Choose my copy of the movie** if everyone already has the same larger file.
 
-Live video favors steady motion and can lower the resolution when bandwidth or encoding capacity drops. The theater reduces 3D rendering work while a movie is on screen. In browsers that support it, viewers use a small buffer to absorb uneven packet arrival, which can put them slightly behind the host.
+Live video starts at 360p and adjusts to the connection. If the live picture stalls while the host is playing, the guest player retries once at lower quality.
+
+To wait for the whole movie, the host can enable **Allow approved room members to buffer a full copy** after choosing a local movie. A guest in the cinema then selects **Buffer full movie** and waits for it to finish. The original file goes directly from the host to the guest's browser storage. The guest keeps the local playback quality and follows the host's play, pause, and seek commands.
+
+The initial transfer needs a direct connection, enough free storage for the movie, and both tabs open. The host sends one full copy at a time and can pause at the start while friends buffer. The guest can cancel a transfer or remove the completed copy from Activities.
 
 Inside Rawh Cafe, open **Activities → Music** to play the café’s ambient track or browse your audio files. Guests can receive files up to 50 MB (50 MiB) in the corresponding venue. Playback pauses when you leave. If the host leaves, they can resume playback after returning. Playback stays at 1×, and each listener controls their own audio volume.
 

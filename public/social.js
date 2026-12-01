@@ -1,5 +1,5 @@
 import './voice.js';
-import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=live-movie';
+import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=full-movie';
 import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-recovery';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
@@ -467,6 +467,10 @@ media.addEventListener('loadeddata',()=>{
 });
 media.addEventListener('resize',projectMovie);
 window.addEventListener('local-media-ready',e=>loadMedia(e.detail.url,e.detail.kind,e.detail.title,e.detail.id));
+window.addEventListener('local-movie-buffer-start',()=>cinemaStream.leave());
+window.addEventListener('local-media-removed',e=>{
+  if (pendingMedia?.url==='file:'+e.detail.id) applyMedia();
+});
 window.addEventListener('local-media-received',e=>{
   if (pendingMedia?.url === 'file:' + e.detail.id) {
     cinemaStream.leave();

@@ -18,3 +18,7 @@ body:not([data-media-venue="cinema"]):not([data-media-venue="cafe"]) #playerPane
 }
 
 #browseMedia{display:block;width:100%;margin:8px 0}#pickerHelp{font-size:11px}#filePanel.file-dragging{outline:3px solid #356f57;background:#deefd5}
+#fullMovieOptions{margin-top:14px;padding-top:10px;border-top:1px solid #b7ceb8}
+#filePanel #shareFullMovieLabel[hidden]{display:none}
+#shareFullMovie{margin:0 .35rem 0 0;vertical-align:middle;accent-color:#356f57}
+#fullMovieStatus:empty{display:none}
