@@ -108,6 +108,7 @@
 
 #parkMusicDock {
   position: fixed;
+  box-sizing: content-box;
   z-index: 8;
   left: 14px;
   bottom: 18px;
