@@ -6,6 +6,7 @@ const peers=new Map();
 const remoteSessions = new Map();
 let stream=null,session='',epoch=0,muted=false,volume=1,busy=false;
 let startedAt=0, autoRetried=false;
+let micTest;
 const bar=document.createElement('div');bar.id='voiceControls';
 bar.innerHTML='<button id="voiceJoin">Join voice</button><button id="voiceMute" hidden aria-pressed="false">Mute mic</button><button id="voiceLeave" hidden>Leave voice</button><label hidden>Voice volume <input id="voiceVolume" aria-label="Voice volume" type="range" min="0" max="1" step="0.05" value="1"></label><span id="voiceStatus" role="status">Voice off</span>';
 document.querySelector('#chat').before(bar);
@@ -20,6 +21,13 @@ const enable=document.createElement('button');
 enable.type='button';
 enable.textContent='Enable voices';
 bar.append(enable);
+const micSettings = document.createElement('details');
+micSettings.innerHTML = '<summary>Microphone settings</summary><div><label>Microphone <select id="voiceInput" disabled><option value="">Browser default</option></select></label><button type="button" id="voiceTest">Test mic</button><meter id="voiceLevel" aria-label="Microphone signal" min="0" max="1" value="0"></meter><small id="voiceInputStatus" role="status"></small></div>';
+bar.append(micSettings);
+const input = micSettings.querySelector('select');
+const inputStatus = micSettings.querySelector('small');
+const level = micSettings.querySelector('meter');
+const test = micSettings.querySelector('button');
 const notice=text=>window.dispatchEvent(new CustomEvent('notice',{detail:text}));
 function send(data){return client.send({type:'voice',session,startedAt,...data}).catch(()=>false)}
 const connectedCount = () => [...peers.values()].filter(p=>p.pc.connectionState==='connected').length;
@@ -34,6 +42,7 @@ function render() {
  const stalled=[...peers.values()].some(p=>p.stalled);
  enable.hidden=!blocked;
  retry.hidden=!stream || (connected>0 && !stalled);
+ micSettings.hidden=!stream;
  let message=busy?'Waiting for microphone permission…':'Voice off';
  if(stream) {
   const mic=muted?'Mic muted':'Mic on';
@@ -46,7 +55,115 @@ function render() {
  if(status.textContent!==message) status.textContent=message;
 }
 function drop(id){const p=peers.get(id);if(!p)return;peers.delete(id);clearTimeout(p.timer);p.pc.close();p.audio.srcObject=null;p.audio.remove();render()}
-function stop(announce=true){epoch++;if(announce&&stream)send({action:'leave'});stream?.getTracks().forEach(t=>t.stop());stream=null;session='';for(const id of [...peers.keys()])drop(id);remoteSessions.clear();muted=false;busy=false;render()}
+function stop(announce=true){epoch++;stopMicTest();micSettings.open=false;if(announce&&stream)send({action:'leave'});stream?.getTracks().forEach(t=>t.stop());stream=null;session='';for(const id of [...peers.keys()])drop(id);remoteSessions.clear();muted=false;busy=false;render()}
+
+async function captureMic(deviceId) {
+ const device = deviceId ? {deviceId:{exact:deviceId}} : {};
+ try {
+  return await navigator.mediaDevices.getUserMedia({
+   audio:{...device,echoCancellation:true,noiseSuppression:true,autoGainControl:true}
+  });
+ } catch(error) {
+  if(error.name!=='OverconstrainedError') throw error;
+  return navigator.mediaDevices.getUserMedia({audio:deviceId ? device : true});
+ }
+}
+
+function setMic(captured) {
+ stream=captured;
+ for(const track of stream.getAudioTracks()) {
+  track.enabled=!muted;
+  track.onended=()=>{if(stream===captured) stop()};
+ }
+}
+
+async function listMics() {
+ const captured=stream;
+ if(!captured) return;
+ const devices=await navigator.mediaDevices.enumerateDevices().catch(()=>[]);
+ if(stream!==captured) return;
+ const microphones=devices.filter(device=>device.kind==='audioinput' && device.deviceId && device.deviceId!=='default');
+ input.replaceChildren(new Option('Browser default',''),...microphones.map((device,index)=>
+  new Option(device.label || 'Microphone '+(index+1),device.deviceId)));
+ const current=captured.getAudioTracks()[0]?.getSettings().deviceId;
+ if(microphones.some(device=>device.deviceId===current)) input.value=current;
+ input.disabled=false;
+}
+
+input.onchange=async()=>{
+ if(!stream || input.disabled) return;
+ const previous=stream;
+ const deviceId=input.value;
+ input.disabled=true;
+ inputStatus.textContent='Switching microphone…';
+ try {
+  const next=await captureMic(deviceId);
+  if(stream!==previous) {
+   next.getTracks().forEach(track=>track.stop());
+   return;
+  }
+  stopMicTest();
+  setMic(next);
+  previous.getTracks().forEach(track=>track.stop());
+  autoRetried=false;
+  reconnect();
+  inputStatus.textContent='Microphone switched. Select Test mic and speak.';
+ } catch {
+  if(stream===previous) inputStatus.textContent='Couldn’t open that microphone. Your previous input is still selected.';
+ } finally {
+  listMics();
+ }
+};
+
+function stopMicTest() {
+ if(micTest) {
+  clearInterval(micTest.timer);
+  micTest.context.close().catch(()=>{});
+  micTest=undefined;
+ }
+ test.textContent='Test mic';
+ level.value=0;
+ inputStatus.textContent='';
+}
+
+test.onclick=async()=>{
+ if(micTest) return stopMicTest();
+ if(!stream || muted) {
+  inputStatus.textContent='Unmute your mic, then try again.';
+  return;
+ }
+ const Audio = window.AudioContext || window.webkitAudioContext;
+ if(!Audio) {
+  inputStatus.textContent='Mic test unavailable in this browser.';
+  return;
+ }
+ const context=new Audio();
+ const attempt=micTest={context};
+ test.textContent='Stop test';
+ try {
+  const analyser=context.createAnalyser();
+  const silence=context.createGain();
+  silence.gain.value=0;
+  context.createMediaStreamSource(stream).connect(analyser).connect(silence).connect(context.destination);
+  await context.resume();
+  if(micTest!==attempt) return;
+  inputStatus.textContent='Speak to check the meter.';
+  const samples=new Float32Array(analyser.fftSize);
+  attempt.timer=setInterval(()=>{
+   analyser.getFloatTimeDomainData(samples);
+   const rms=Math.sqrt(samples.reduce((sum,value)=>sum+value*value,0)/samples.length);
+   level.value=Math.min(1,rms*6);
+  },100);
+ } catch {
+  if(micTest!==attempt) return;
+  stopMicTest();
+  inputStatus.textContent='Mic test unavailable in this browser.';
+ }
+};
+micSettings.ontoggle=()=>{
+ if(micSettings.open) listMics();
+ else stopMicTest();
+};
 
 function newSession() {
  session=crypto.randomUUID();
@@ -145,10 +262,8 @@ async function handle(d,id){if(!stream||!d||d.type!=='voice'||typeof d.session!=
 }
 join.onclick=async()=>{if(!client.connected){notice('Join a private room first.');return}if(busy)return;busy=true;render();const attempt=++epoch;try{
  if(!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection!=='function')throw Error('unsupported');
- let captured;
- try{captured=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})}
- catch(error){if(error.name!=='OverconstrainedError')throw error;captured=await navigator.mediaDevices.getUserMedia({audio:true})}
- if(attempt!==epoch||!client.connected){captured.getTracks().forEach(t=>t.stop());return}stream=captured;muted=false;autoRetried=false;stream.getAudioTracks().forEach(t=>t.onended=()=>stop());await newSession();
+ const captured=await captureMic();
+ if(attempt!==epoch||!client.connected){captured.getTracks().forEach(t=>t.stop());return}muted=false;autoRetried=false;setMic(captured);await newSession();
  }catch(e){if(attempt===epoch)notice(e.name==='NotAllowedError'?'Microphone permission was denied. Allow it in browser settings, then join voice again.':e.name==='NotFoundError'?'No microphone found. Connect one and try again.':'Could not start your microphone. Check your device and browser permissions.')}finally{if(attempt===epoch){busy=false;render()}}};
 mute.onclick=()=>{muted=!muted;stream?.getAudioTracks().forEach(t=>t.enabled=!muted);render()};leave.onclick=()=>stop();
 bar.querySelector('#voiceVolume').oninput=e=>{volume=Number(e.target.value);for(const p of peers.values())p.audio.volume=volume};

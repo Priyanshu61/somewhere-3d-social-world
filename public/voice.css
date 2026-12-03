@@ -1,1 +1,10 @@
 #voiceControls{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding:10px 14px;border-top:1px solid #d6ded2;background:#edf4e8;color:#254f42}#voiceControls button{padding:7px 10px;border-radius:10px;background:#d9e8d1;color:#254f42;font-size:12px}#voiceControls #voiceJoin{background:#295b48;color:white}#voiceControls #voiceMute[aria-pressed=true]{background:#ffe0c6;color:#763b24}#voiceStatus{font-size:11px;flex-basis:100%}#voiceControls label{display:flex;align-items:center;gap:6px;font-size:11px}#voiceControls input{width:80px}#voiceControls [hidden]{display:none!important}
+
+#voiceControls details{flex-basis:100%;min-width:0;font-size:11px}
+#voiceControls summary{cursor:pointer;padding:4px 0}
+#voiceControls details>div{display:flex;flex-wrap:wrap;align-items:center;gap:6px;padding-top:6px}
+#voiceControls details label{max-width:100%}
+#voiceInput{width:auto;min-width:0;max-width:150px}
+#voiceLevel{width:70px}
+#voiceInputStatus{flex-basis:100%}
+#voiceInputStatus:empty{display:none}
