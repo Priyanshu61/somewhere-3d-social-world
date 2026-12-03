@@ -1,3 +1,4 @@
+import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
 import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=buffer-graphics';
 import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-recovery';
@@ -132,55 +133,27 @@ const gameHouse = initGameHouse({
   client,inHouse:()=>world.currentVenue()==='games',showBoard:world.showHouseBoard,notify:toast
 });
 
-const parkPlayer = $('#parkPlayer');
-const parkDock = $('#parkMusicDock');
-const parkStatus = $('#parkYouTubeStatus');
-
-function loadParkPlayer(embed) {
+const parkButton = $('#parkListen');
+const parkTrack = $('#parkTrack');
+const parkAudio = createParkAudio(()=>{
+  showParkSound();
+  toast('The band’s audio could not start. Tap Listen to the band to try again.');
+});
+function showParkSound() {
+  parkButton.setAttribute('aria-pressed',String(parkAudio.enabled));
+  parkButton.textContent = parkAudio.enabled ? 'Mute the band' : 'Listen to the band';
+}
+parkButton.onclick = async ()=>{
   if (world.currentVenue()!=='park') return;
-  if (parkPlayer.getAttribute('src')!==embed.href) parkPlayer.src = embed.href;
-  parkDock.hidden = false;
-  document.body.classList.add('park-player-open');
-  parkStatus.textContent = '';
-  document.activeElement?.blur();
-  $('#activity').hidden = true;
-}
-
-$('#parkMix').onclick = ()=>{
-  const embed = new URL('https://www.youtube-nocookie.com/embed/7ccH8u8fj8Y');
-  embed.searchParams.set('playlist','lA9FONoiuFA');
-  loadParkPlayer(embed);
-};
-$('#parkYouTube').onsubmit = event=>{
-  event.preventDefault();
-  let url;
-  try { url = new URL($('#parkYouTubeUrl').value); } catch {}
-  if (url?.origin!=='https://music.youtube.com') {
-    parkStatus.textContent = 'Use the Share link from YouTube Music.';
-    return;
+  parkButton.disabled = true;
+  parkAudio.update(world.parkVolume());
+  try {
+    await parkAudio.toggle();
+    showParkSound();
+  } finally {
+    parkButton.disabled = false;
   }
-  const video = url.searchParams.get('v');
-  const playlist = url.searchParams.get('list');
-  const embed = new URL('https://www.youtube-nocookie.com');
-  if (video && /^[\w-]{11}$/.test(video)) {
-    embed.pathname = '/embed/'+video;
-  } else if (playlist && /^[\w-]{10,80}$/.test(playlist)) {
-    embed.pathname = '/embed/videoseries';
-  } else {
-    parkStatus.textContent = 'Enter a YouTube Music song or public playlist link.';
-    return;
-  }
-  if (playlist && /^[\w-]{10,80}$/.test(playlist)) embed.searchParams.set('list',playlist);
-  loadParkPlayer(embed);
 };
-
-function stopParkMusic() {
-  if (parkDock.hidden) return;
-  parkDock.hidden = true;
-  document.body.classList.remove('park-player-open');
-  parkPlayer.removeAttribute('src');
-}
-$('#parkStop').onclick = stopParkMusic;
 $('#chat').onsubmit=e=>{e.preventDefault();const text=$('#message').value.trim();if(!text)return;if(!client.connected){toast('Join a room before sending a message.');return}message(text,name,true);send({type:'chat',text});$('#message').value=''};
 $('#profile').onclick=()=>$('#settings').showModal();
 window.addEventListener('account-ready',e=>{name=e.detail.name;$('#myname').textContent=name});
@@ -308,7 +281,11 @@ function detachStream() {
 function updateMediaVenue() {
   const venue = world.currentVenue();
   updateDining();
-  if (venue!=='park') stopParkMusic();
+  parkAudio.update(world.parkVolume());
+  if (venue==='park') {
+    const title = parkSongAt().title;
+    if (parkTrack.textContent!==title) parkTrack.textContent=title;
+  }
   if (venue === previousVenue) return;
   if (previousVenue==='games') gameHouse.exit();
   previousVenue = venue;

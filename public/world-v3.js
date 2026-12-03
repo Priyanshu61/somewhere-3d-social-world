@@ -8,9 +8,11 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=natural-light';
 import {animateAvatar,turnToward} from './avatar-motion.js?v=shared-dining';
-import {buildParkBand} from './venue-life.js?v=shared-dining';
+import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
 import {buildDiningRoom} from './dining.js?v=shared-dining';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
+
+import {parkSongAt} from './park-music.js?v=park-audio';
 
 export const destinations={
  cafe:{name:'Rawh Cafe',x:-16,z:-11,color:0xe8b194},
@@ -406,6 +408,13 @@ export function eatMeal(venue,id,owner,local=false) {
   return accepted;
 }
 
+export function parkVolume() {
+  if (currentVenue()!=='park') return 0;
+  const {x,z}=destinations.park;
+  const stageDistance=Math.hypot(me.position.x-x,me.position.z-z-stageOffset);
+  return Math.max(.08,.56-stageDistance*.045);
+}
+
 function interact() {
   if (me.userData.meal) return;
   if (seatId!==null) return applySeat(null);
@@ -668,10 +677,7 @@ function frame(time) {
   updatePlayer(dt,seconds);
   for (const room of diningServices) room.update(dt,seconds);
   const park=destinations.park;
-  if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) {
-    const beat = document.body.classList.contains('park-player-open') ? seconds*1.7 : 0;
-    playBand(beat,dt,seconds);
-  }
+  if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) playBand(parkSongAt().beat,dt,seconds);
   const venue=currentVenue();
   const cinema=venue==='cinema';
   const movie=cinema && screen.material.map?.isVideoTexture===true;
