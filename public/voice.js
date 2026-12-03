@@ -15,13 +15,13 @@ function render(){join.hidden=!!stream;join.disabled=busy;mute.hidden=leave.hidd
 function drop(id){const p=peers.get(id);if(!p)return;peers.delete(id);clearTimeout(p.timer);p.pc.close();p.audio.srcObject=null;p.audio.remove();render()}
 function stop(announce=true){epoch++;if(announce&&stream)send({action:'leave'});stream?.getTracks().forEach(t=>t.stop());stream=null;session='';for(const id of [...peers.keys()])drop(id);muted=false;busy=false;render()}
 function peer(id,remoteSession){let p=peers.get(id);if(p?.remoteSession===remoteSession)return p;if(p)drop(id);
- const pc=new RTCPeerConnection({iceServers:[{urls:'stun:stun.l.google.com:19302'}]});
+ const pc=new RTCPeerConnection({iceServers:[{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.com:19302']}]});
  const audio=document.createElement('audio');audio.autoplay=true;audio.volume=volume;audio.setAttribute('playsinline','');bar.append(audio);
  p={pc,audio,remoteSession,queue:Promise.resolve(),candidates:[],offered:false};peers.set(id,p);
  stream.getTracks().forEach(t=>pc.addTrack(t,stream));
  pc.onicecandidate=e=>{if(e.candidate)send({action:'ice',to:id,targetSession:remoteSession,candidate:e.candidate.toJSON()})};
- pc.ontrack=e=>{audio.srcObject=e.streams[0]||new MediaStream([e.track]);audio.play().catch(()=>{status.textContent='Tap Enable voices to hear your friends';enable.hidden=false})};
- pc.onconnectionstatechange=()=>{render();if(pc.connectionState==='failed')status.textContent='Voice connection failed. Leave and rejoin voice; this network may need a relay.'};
+ pc.ontrack=e=>{audio.srcObject=e.streams[0]||new MediaStream([e.track]);audio.play().catch(()=>{if(peers.get(id)===p){status.textContent='Tap Enable voices to hear your friends';enable.hidden=false}})};
+ pc.onconnectionstatechange=()=>{render();if(pc.connectionState==='connected')clearTimeout(p.timer);if(pc.connectionState==='failed')status.textContent='Voice connection failed. Leave and rejoin voice; this network may need a relay.'};
  p.timer=setTimeout(()=>{if(peers.get(id)===p&&pc.connectionState!=='connected')status.textContent='Still connecting. This network may need a voice relay.'},20000);
  return p;
 }
@@ -33,7 +33,12 @@ async function handle(d,id){if(!stream||!d||d.type!=='voice'||typeof d.session!=
   const p=peer(id,d.session);if(!d.to)await send({action:'ready',to:id,targetSession:d.session});
   if(client.user.id<id&&!p.offered){p.offered=true;p.queue=p.queue.then(async()=>{await p.pc.setLocalDescription(await p.pc.createOffer());await send({action:'description',to:id,targetSession:d.session,description:p.pc.localDescription.toJSON()})}).catch(()=>{status.textContent='Voice connection interrupted. Leave and rejoin voice.'})}return;
  }
- const p=peers.get(id);if(!p||p.remoteSession!==d.session)return;
+ // Encrypted signaling sends can finish out of order. An addressed offer or ICE
+ // candidate may arrive before the corresponding ready message.
+ let p=peers.get(id);
+ if(!p && d.to===client.user.id && d.targetSession===session && id<client.user.id &&
+    (d.action==='ice'||d.action==='description'&&d.description?.type==='offer'))p=peer(id,d.session);
+ if(!p||p.remoteSession!==d.session)return;
  p.queue=p.queue.then(async()=>{
   if(d.action==='description'&&['offer','answer'].includes(d.description?.type)&&typeof d.description.sdp==='string'&&d.description.sdp.length<50000){
    if(d.description.type==='offer'&&id>client.user.id)return;
@@ -43,13 +48,18 @@ async function handle(d,id){if(!stream||!d||d.type!=='voice'||typeof d.session!=
  }).catch(()=>{if(peers.get(id)===p)status.textContent='Voice connection interrupted. Leave and rejoin voice.'});
 }
 join.onclick=async()=>{if(!client.connected){notice('Join a private room first.');return}if(busy)return;busy=true;render();const attempt=++epoch;try{
- if(!navigator.mediaDevices?.getUserMedia)throw Error('unsupported');const captured=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false});
+ if(!navigator.mediaDevices?.getUserMedia || typeof RTCPeerConnection!=='function')throw Error('unsupported');
+ let captured;
+ try{captured=await navigator.mediaDevices.getUserMedia({audio:{echoCancellation:true,noiseSuppression:true,autoGainControl:true},video:false})}
+ catch(error){if(error.name!=='OverconstrainedError')throw error;captured=await navigator.mediaDevices.getUserMedia({audio:true})}
  if(attempt!==epoch||!client.connected){captured.getTracks().forEach(t=>t.stop());return}stream=captured;session=crypto.randomUUID();muted=false;stream.getAudioTracks().forEach(t=>t.onended=()=>stop());await send({action:'ready'});
  }catch(e){if(attempt===epoch)notice(e.name==='NotAllowedError'?'Microphone permission was denied. Allow it in browser settings, then join voice again.':e.name==='NotFoundError'?'No microphone found. Connect one and try again.':'Could not start your microphone. Check your device and browser permissions.')}finally{if(attempt===epoch){busy=false;render()}}};
 mute.onclick=()=>{muted=!muted;stream?.getAudioTracks().forEach(t=>t.enabled=!muted);render()};leave.onclick=()=>stop();
 bar.querySelector('#voiceVolume').oninput=e=>{volume=Number(e.target.value);for(const p of peers.values())p.audio.volume=volume};
 const enable=document.createElement('button');enable.textContent='Enable voices';enable.hidden=true;enable.onclick=async()=>{try{await Promise.all([...peers.values()].map(p=>p.audio.play()));enable.hidden=true;render()}catch{notice('Your browser blocked voice playback. Try again.')}};bar.append(enable);
 window.addEventListener('room-data',e=>{handle(e.detail.data,e.detail.from).catch(()=>{})});
+// Announce again if the first handshake was lost or arrived during mic permission.
+setInterval(()=>{if(stream && client.connected && peers.size===0)send({action:'ready'})},4000);
 for(const event of ['room-left','room-disconnected','room-ready','pagehide'])window.addEventListener(event,()=>stop(false));
 window.addEventListener('room-roster',e=>{for(const id of peers.keys())if(!e.detail.members.some(m=>m.id===id&&m.online&&m.state==='approved'))drop(id)});
 window.somewhereVoice=()=>({active:!!stream,muted,tracks:stream?.getTracks().map(t=>({enabled:t.enabled,state:t.readyState}))||[],peers:[...peers.values()].map(p=>({state:p.pc.connectionState})),stats:()=>Promise.all([...peers.values()].map(async p=>[...(await p.pc.getStats()).values()].filter(s=>s.type==='inbound-rtp'&&s.kind==='audio').map(s=>({bytesReceived:s.bytesReceived,packetsReceived:s.packetsReceived}))))});

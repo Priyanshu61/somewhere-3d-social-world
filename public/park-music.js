@@ -27,6 +27,35 @@ const songs = [
   }
 ];
 
+const settings = ['Harbor', 'Sunset', 'Boardwalk', 'Neon', 'Palm', 'Moonlit', 'Rainy', 'Cypress', 'Ocean', 'Midnight'];
+const moods = ['Cruise', 'Boogie', 'Stroll', 'Drive', 'Dream', 'Groove', 'Jam', 'Breeze', 'Swing', 'Haze'];
+const harmonies = [
+  [0,-3,-7,-5], [0,-5,-3,-7], [0,-2,-4,-5], [0,5,3,7], [0,-7,-5,-2]
+];
+for (const [settingIndex,setting] of settings.entries()) {
+  for (const [moodIndex,mood] of moods.entries()) {
+    let seed = 6731+settingIndex*3343+moodIndex*1217;
+    const roll = limit => {
+      seed = seed*16807%2147483647;
+      return seed%limit;
+    };
+    const beats = moodIndex%4===2 ? 3 : 4;
+    const root = 45+(settingIndex*7+moodIndex*2)%12;
+    const progression = harmonies[(settingIndex+moodIndex)%harmonies.length];
+    const chords = Array.from({length:8},(_,bar)=>{
+      const tonic = root+progression[(bar+(bar>=4 && moodIndex%2 ? 1 : 0))%4];
+      return [tonic,tonic+(roll(3)===0?3:4),tonic+7];
+    });
+    const phrase = octave=>chords.map(([tonic,third,fifth])=>{
+      const notes = [tonic,third,fifth,tonic+2,tonic+9];
+      return Array.from({length:beats*2},(_,step)=>step%2 && roll(4)<2 ?
+        null : notes[roll(step===0?3:notes.length)]+octave);
+    });
+    songs.push({title:setting+' '+mood,bpm:88+roll(43),beats,chords,melody:phrase(12),encore:phrase(24)});
+  }
+}
+
+export const parkTrackCount = songs.length;
 let totalFrames = 0;
 for (const song of songs) {
   song.start = totalFrames / sampleRate;
@@ -38,8 +67,15 @@ const duration = totalFrames / sampleRate;
 
 export function parkSongAt(timestamp = Date.now()) {
   const position = (timestamp / 1000) % duration;
-  const song = position < songs[1].start ? songs[0] : songs[1];
-  return {title:song.title, beat:(position - song.start) / song.beatLength, position};
+  let start = 0, end = songs.length;
+  while (end-start>1) {
+    const middle = Math.floor((start+end)/2);
+    if (position>=songs[middle].start) start = middle;
+    else end = middle;
+  }
+  const song = songs[start];
+  const offset = position-song.start;
+  return {title:song.title, beat:offset/song.beatLength, offset, index:start};
 }
 
 function pluck(context, note, start, length, volume, color) {
@@ -82,9 +118,9 @@ function brush(context, noise, start, volume) {
   source.start(start);
 }
 
-function renderSet() {
+function renderSong(song) {
   const OfflineContext = window.OfflineAudioContext || window.webkitOfflineAudioContext;
-  const mix = new OfflineContext(1,totalFrames,sampleRate);
+  const mix = new OfflineContext(1,Math.round(song.duration*sampleRate),sampleRate);
   const noise = mix.createBuffer(1,Math.round(.11 * sampleRate),sampleRate);
   const samples = noise.getChannelData(0);
   let seed = 411;
@@ -92,11 +128,10 @@ function renderSet() {
     seed = seed * 16807 % 2147483647;
     samples[i] = 2 * seed / 2147483647 - 1;
   }
-  for (const song of songs) {
     for (let bar = 0; bar < 16; bar++) {
       const chord = song.chords[bar % 8];
       const melody = (bar < 8 ? song.melody : song.encore)[bar % 8];
-      const start = song.start + bar * song.beats * song.beatLength;
+      const start = bar * song.beats * song.beatLength;
       for (let pulse = 0; pulse < song.beats; pulse++) {
         const time = start + pulse * song.beatLength;
         if (pulse === 0 || song.beats === 4 && pulse === 2) kick(mix,time);
@@ -114,12 +149,11 @@ function renderSet() {
         pluck(mix,note+12,time,.17,.022,'sine');
       });
     }
-  }
   return mix.startRendering();
 }
 
 export function createParkAudio(onError) {
-  let context, gain, rendered, source;
+  let context, gain, rendered, source, renderedIndex;
   let enabled = false, volume = 0, version = 0;
   function stop() {
     if (!source) return;
@@ -130,17 +164,31 @@ export function createParkAudio(onError) {
   async function play() {
     const attempt = ++version;
     try {
+      const {index} = parkSongAt();
+      if (renderedIndex!==index) {
+        renderedIndex = index;
+        rendered = renderSong(songs[index]);
+      }
       const buffer = await rendered;
       if (attempt !== version || !enabled || !volume || source) return;
+      const position = parkSongAt();
+      if (position.index!==index) return play();
       source = context.createBufferSource();
       source.buffer = buffer;
-      source.loop = true;
       source.connect(gain);
-      source.start(0,parkSongAt().position);
+      const playing = source;
+      playing.onended = ()=>{
+        if (source!==playing) return;
+        source = null;
+        playing.disconnect();
+        if (enabled && volume) play();
+      };
+      source.start(0,position.offset);
     } catch {
       if (attempt !== version) return;
       enabled = false;
       rendered = null;
+      renderedIndex = undefined;
       onError();
     }
   }
@@ -163,7 +211,7 @@ export function createParkAudio(onError) {
         }
         await context.resume();
         enabled = true;
-        rendered ||= renderSet();
+        gain.gain.setTargetAtTime(volume,context.currentTime,.1);
         if (volume) await play();
       } catch {
         enabled = false;
@@ -179,7 +227,7 @@ export function createParkAudio(onError) {
       if (!volume) {
         version++;
         stop();
-      } else if (entered && rendered) {
+      } else if (entered) {
         play();
       }
     }

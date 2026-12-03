@@ -11,7 +11,7 @@ import {animateAvatar,turnToward} from './avatar-motion.js?v=shared-dining';
 import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
 import {buildDiningRoom} from './dining.js?v=shared-dining';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
-import {parkSongAt} from './park-music.js?v=park-and-cafe';
+import {parkSongAt} from './park-music.js?v=voice-park';
 
 export const destinations={
  cafe:{name:'Rawh Cafe',x:-16,z:-11,color:0xe8b194},

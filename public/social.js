@@ -1,4 +1,4 @@
-import './voice.js';
+import './voice.js?v=voice-park';
 import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=buffer-graphics';
 import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-recovery';
 import {togglePanel,setPanel} from './hud.js';
@@ -6,7 +6,7 @@ import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 import {initGameHouse} from './game-house.js?v=shared-dining';
-import {createParkAudio,parkSongAt} from './park-music.js?v=park-and-cafe';
+import {createParkAudio,parkSongAt,parkTrackCount} from './park-music.js?v=voice-park';
 const $=s=>document.querySelector(s),media=$('#media');
 let guest=false,name='You',room=null,mediaRevision=0,currentMedia=null,toastTimer;
 const mediaSession=crypto.randomUUID(),lastMoves=new Map(),reservations=new Map();
@@ -135,6 +135,46 @@ const gameHouse = initGameHouse({
 
 const parkButton = $('#parkListen');
 const parkTrack = $('#parkTrack');
+$('#parkCatalog').textContent = parkTrackCount+' original tracks in rotation';
+const parkPlayer = $('#parkPlayer');
+$('#parkYouTube').onsubmit = event=>{
+  event.preventDefault();
+  const status = $('#parkYouTubeStatus');
+  const value = $('#parkYouTubeUrl').value;
+  let url;
+  try { url = new URL(value); } catch {}
+  const host = url?.hostname;
+  const official = url?.protocol==='https:' && ['youtube.com','www.youtube.com','music.youtube.com','youtu.be'].includes(host);
+  const video = official && (host==='youtu.be' ? url.pathname.slice(1) : url.searchParams.get('v'));
+  const playlist = official && url.searchParams.get('list');
+  const embed = new URL('https://www.youtube-nocookie.com');
+  if (playlist && /^[\w-]{10,80}$/.test(playlist)) {
+    embed.pathname = '/embed/videoseries';
+    embed.searchParams.set('list',playlist);
+  } else if (video && /^[\w-]{11}$/.test(video)) {
+    embed.pathname = '/embed/'+video;
+  } else {
+    status.textContent = 'Enter a YouTube or YouTube Music video or playlist link.';
+    return;
+  }
+  if (parkAudio.enabled) {
+    parkAudio.toggle();
+    showParkSound();
+  }
+  parkPlayer.src = embed.href;
+  parkPlayer.hidden = false;
+  status.textContent = 'Press Play in the player. Playback is local to your device and requires a video that allows embeds.';
+};
+function closeParkPlayer() {
+  parkPlayer.hidden = true;
+  parkPlayer.removeAttribute('src');
+}
+const parkVisibility = new MutationObserver(()=>{
+  if ($('#parkMenu').hidden || $('#activity').hidden) closeParkPlayer();
+});
+for (const panel of [$('#parkMenu'),$('#activity')]) {
+  parkVisibility.observe(panel,{attributes:true,attributeFilter:['hidden']});
+}
 const parkAudio = createParkAudio(()=>{
   showParkSound();
   toast('The band’s audio could not start. Tap Listen to the band to try again.');
@@ -147,6 +187,7 @@ function showParkSound() {
 
 parkButton.onclick = async () => {
   if (world.currentVenue() !== 'park') return;
+  closeParkPlayer();
   parkButton.disabled = true;
   parkAudio.update(world.parkVolume());
   try {
