@@ -147,6 +147,7 @@ const parkDock = $('#parkMusicDock');
 const parkPlayer = $('#parkPlayer');
 const parkResize = $('#parkResize');
 const parkStatus = $('#parkYouTubeStatus');
+let parkSelection=null, dismissedParkRevision=null, parkRevision=0;
 const youtubeHosts = new Set(['music.youtube.com','www.youtube.com','youtube.com','youtu.be']);
 
 function resizeParkPlayer(expanded) {
@@ -162,7 +163,50 @@ function stopParkPlayer() {
   document.body.classList.remove('park-player-open');
   parkPlayer.removeAttribute('src');
 }
-$('#parkStop').onclick = stopParkPlayer;
+function dismissParkPlayer() {
+  dismissedParkRevision = parkSelection?.revision;
+  stopParkPlayer();
+}
+$('#parkStop').onclick = dismissParkPlayer;
+
+function showParkSelection() {
+  if (world.currentVenue()!=='park' || !parkSelection || dismissedParkRevision===parkSelection.revision) return;
+  const {video,playlist} = parkSelection;
+  const embed = new URL(video ? '/embed/'+video : '/embed/videoseries','https://www.youtube-nocookie.com');
+  if (playlist) embed.searchParams.set('list',playlist);
+  if (parkAudio.enabled) {
+    parkAudio.toggle();
+    showParkSound();
+  }
+  if (parkPlayer.getAttribute('src')!==embed.href) parkPlayer.src = embed.href;
+  if (parkDock.hidden) resizeParkPlayer(false);
+  parkDock.hidden = false;
+  document.body.classList.add('park-player-open');
+}
+
+function parkChoice({video,playlist}) {
+  const song=typeof video==='string' && /^[\w-]{11}$/.test(video) ? video : null;
+  const list=typeof playlist==='string' && /^[\w-]{10,100}$/.test(playlist) ? playlist : null;
+  return song || list ? {video:song,playlist:list} : null;
+}
+function setParkSelection(choice,revision) {
+  parkSelection={...choice,revision};
+  parkStatus.textContent='Shared in this room. Press Play to listen.';
+  showParkSelection();
+}
+function shareParkChoice(choice) {
+  const revision=parkRevision=Math.max(parkRevision+1,Date.now());
+  setParkSelection(choice,revision);
+  send({type:'park-music-state',...parkSelection});
+}
+function resetParkSelection() {
+  parkSelection=null;
+  dismissedParkRevision=null;
+  parkStatus.textContent='';
+  stopParkPlayer();
+}
+for (const event of ['room-ready','room-left']) window.addEventListener(event,resetParkSelection);
+
 $('#parkYouTube').onsubmit = event=>{
   event.preventDefault();
   if (world.currentVenue()!=='park') return;
@@ -172,33 +216,27 @@ $('#parkYouTube').onsubmit = event=>{
     parkStatus.textContent = 'Paste a YouTube or YouTube Music song or playlist link.';
     return;
   }
-  const video = url.hostname==='youtu.be' ? url.pathname.slice(1) : url.searchParams.get('v');
-  const playlist = url.searchParams.get('list');
-  const hasPlaylist = typeof playlist==='string' && /^[\w-]{10,100}$/.test(playlist);
-  const embed = new URL('https://www.youtube-nocookie.com');
-  if (typeof video==='string' && /^[\w-]{11}$/.test(video)) embed.pathname = '/embed/'+video;
-  else if (hasPlaylist) embed.pathname = '/embed/videoseries';
-  else {
+  const choice = parkChoice({
+    video:url.hostname==='youtu.be' ? url.pathname.slice(1) : url.searchParams.get('v'),
+    playlist:url.searchParams.get('list')
+  });
+  if (!choice) {
     parkStatus.textContent = 'Paste a song’s Share link or a public playlist link.';
     return;
   }
-  if (hasPlaylist) embed.searchParams.set('list',playlist);
-  if (parkAudio.enabled) {
-    parkAudio.toggle();
-    showParkSound();
+  if (!client.connected) {
+    parkStatus.textContent='Join a room to share park music.';
+    return;
   }
-  if (parkPlayer.getAttribute('src')!==embed.href) parkPlayer.src = embed.href;
-  if (parkDock.hidden) resizeParkPlayer(false);
-  parkDock.hidden = false;
-  document.body.classList.add('park-player-open');
-  parkStatus.textContent = '';
   document.activeElement?.blur();
   $('#activity').hidden = true;
+  if (guest) send({type:'park-music-request',...choice,...world.getState()});
+  else shareParkChoice(choice);
 };
 
 parkButton.onclick = async ()=>{
   if (world.currentVenue()!=='park') return;
-  stopParkPlayer();
+  dismissParkPlayer();
   parkButton.disabled = true;
   parkAudio.update(world.parkVolume());
   try {
@@ -220,7 +258,23 @@ window.addEventListener('room-data',e=>receive(e.detail.data,e.detail.from));
 function receive(d,id){
  if(!d||typeof d!=='object'||!room)return;const member=room.members.find(m=>m.id===id);if(!member)return;const fromHost=id===room.hostId;
  if(d.type==='chat'&&typeof d.text==='string')message(d.text.slice(0,500),member.name,false,id);
- if(d.type==='hello'){send({type:'move',...world.getState()});if(!guest)sendSnapshot()}
+ if(d.type==='hello'){
+   send({type:'move',...world.getState()});
+   if(!guest){
+     sendSnapshot();
+     if(parkSelection)send({type:'park-music-state',...parkSelection,to:id});
+   }
+ }
+ if(d.type==='park-music-request' && !guest){
+   const choice=parkChoice(d);
+   if(choice && Number.isFinite(d.x) && Number.isFinite(d.z) && world.currentVenue(d.x,d.z)==='park') shareParkChoice(choice);
+ }
+ if(d.type==='park-music-state' && fromHost && (!d.to || d.to===client.user.id)){
+   const choice=parkChoice(d);
+   if(choice && Number.isSafeInteger(d.revision) && (!parkSelection || d.revision>parkSelection.revision)) {
+     setParkSelection(choice,d.revision);
+   }
+ }
  if(d.type==='wave'){world.speech('👋 Hey there!',false,id);world.wave(false,id)}
  if(d.type==='move'){if(![d.x,d.z,d.r].every(Number.isFinite))return;const move={...d};if(!guest&&reservations.has(id))move.seat=reservations.get(id);lastMoves.set(id,move);world.remoteMove(move,id)}
  if(d.type==='stand'){reservations.delete(id);const prev=lastMoves.get(id);if(prev){prev.seat=null;world.remoteMove(prev,id)}}
@@ -342,6 +396,8 @@ function updateMediaVenue() {
     if (parkTrack.textContent!==title) parkTrack.textContent=title;
   }
   if (venue === previousVenue) return;
+  if (previousVenue==='park') dismissedParkRevision=null;
+  if (venue==='park') showParkSelection();
   if (previousVenue==='games') gameHouse.exit();
   previousVenue = venue;
   if (venue!=='cinema') cinemaStream.leave();

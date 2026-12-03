@@ -19,7 +19,7 @@ No account or installation is required. Choose a nickname, create a room, send i
 - Use encrypted room chat, animated avatars, live voice chat, and shared seating.
 - Order food or drinks at Rawh Cafe and Olive & Ember. When the order arrives, go to your table and press **Q** or tap **Eat** or **Sip**. Friends in the room can see the animation.
 - Play three in a row at Juniper Game House. Practice against the house or join the table with a friend from your room.
-- In Willow Park, open **Activities → Listen to the band** to hear the original instrumentals. The music keeps playing with Activities closed and stops when you leave the park. Paste a YouTube or YouTube Music song or playlist link into the park menu to use the compact player. Expand or minimize it without interrupting playback.
+- In Willow Park, open **Activities → Listen to the band** to hear the original instrumentals. The music keeps playing with Activities closed and stops when you leave the park. Paste a YouTube or YouTube Music song or playlist link into the park menu to use the compact player. The selection is shared with the room. Friends in the park can press Play on their players. Expand or minimize the player without interrupting playback.
 - Stream a local movie up to 10 GB to friends in the theater from a compatible host browser.
 - Share supported audio or video files up to 50 MB temporarily between room members.
 - Watch permitted videos on the in-world cinema screen with synchronized host controls.

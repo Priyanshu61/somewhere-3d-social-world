@@ -17,7 +17,7 @@
   <button class="primary" id="parkListen" type="button" aria-pressed="false">Listen to the band</button>
   <form id="parkYouTube">
     <input type="url" id="parkYouTubeUrl" aria-label="YouTube song or playlist link" required placeholder="Paste a song or playlist link">
-    <button type="submit" class="soft">Load player</button>
+    <button type="submit" class="soft">Share in park</button>
   </form>
   <p id="parkYouTubeStatus" role="status"></p>
 </section>
@@ -48,9 +48,9 @@
 <section id="parkMusicDock" aria-label="Willow Park music player" hidden>
   <div id="parkDockControls">
     <button type="button" id="parkResize" class="soft" aria-expanded="false">Expand</button>
-    <button type="button" id="parkStop" class="soft">Stop music</button>
+    <button type="button" id="parkStop" class="soft">Stop for me</button>
   </div>
   <iframe id="parkPlayer" title="Willow Park YouTube player" width="200" height="200" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
 </section>
-<div id="toast" role="status"></div><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script><script type="module" src="social.js?v=park-compact"></script></body></html>
+<div id="toast" role="status"></div><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script><script type="module" src="social.js?v=park-shared"></script></body></html>
 
