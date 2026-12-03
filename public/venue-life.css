@@ -104,3 +104,37 @@
 @media (max-width:360px) {
   .cafe-items { grid-template-columns: 1fr; }
 }
+
+
+#parkMusicDock {
+  position: fixed;
+  z-index: 8;
+  left: 14px;
+  bottom: 18px;
+  width: 200px;
+  padding: 5px;
+  border: 1px solid #cfdccc;
+  border-radius: 10px;
+  background: #fbfcf4;
+  box-shadow: 0 8px 24px #263d4350;
+}
+#parkMusicDock.expanded { width: min(360px, calc(100vw - 44px)); }
+#parkDockControls {
+  display: flex;
+  justify-content: space-between;
+  gap: 4px;
+  padding-bottom: 4px;
+}
+#parkDockControls button { padding: 4px 7px; font-size: 11px; }
+#parkPlayer {
+  display: block;
+  width: 100%;
+  height: 200px;
+  border: 0;
+  background: #15211a;
+}
+#parkMusicDock.expanded #parkPlayer { height: max(200px, 22vw); max-height: 250px; }
+@media (max-width: 700px) {
+  #parkMusicDock { bottom: 94px; }
+  .park-player-open #activity { max-height: max(72px, calc(100dvh - 460px)); }
+}

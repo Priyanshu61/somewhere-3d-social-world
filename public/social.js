@@ -143,8 +143,62 @@ function showParkSound() {
   parkButton.setAttribute('aria-pressed',String(parkAudio.enabled));
   parkButton.textContent = parkAudio.enabled ? 'Mute the band' : 'Listen to the band';
 }
+const parkDock = $('#parkMusicDock');
+const parkPlayer = $('#parkPlayer');
+const parkResize = $('#parkResize');
+const parkStatus = $('#parkYouTubeStatus');
+const youtubeHosts = new Set(['music.youtube.com','www.youtube.com','youtube.com','youtu.be']);
+
+function resizeParkPlayer(expanded) {
+  parkDock.classList.toggle('expanded',expanded);
+  parkResize.setAttribute('aria-expanded',String(expanded));
+  parkResize.textContent = expanded ? 'Minimize' : 'Expand';
+}
+parkResize.onclick = ()=>resizeParkPlayer(!parkDock.classList.contains('expanded'));
+
+function stopParkPlayer() {
+  if (parkDock.hidden) return;
+  parkDock.hidden = true;
+  document.body.classList.remove('park-player-open');
+  parkPlayer.removeAttribute('src');
+}
+$('#parkStop').onclick = stopParkPlayer;
+$('#parkYouTube').onsubmit = event=>{
+  event.preventDefault();
+  if (world.currentVenue()!=='park') return;
+  let url;
+  try { url = new URL($('#parkYouTubeUrl').value); } catch {}
+  if (url?.protocol!=='https:' || !youtubeHosts.has(url.hostname)) {
+    parkStatus.textContent = 'Paste a YouTube or YouTube Music song or playlist link.';
+    return;
+  }
+  const video = url.hostname==='youtu.be' ? url.pathname.slice(1) : url.searchParams.get('v');
+  const playlist = url.searchParams.get('list');
+  const hasPlaylist = typeof playlist==='string' && /^[\w-]{10,100}$/.test(playlist);
+  const embed = new URL('https://www.youtube-nocookie.com');
+  if (typeof video==='string' && /^[\w-]{11}$/.test(video)) embed.pathname = '/embed/'+video;
+  else if (hasPlaylist) embed.pathname = '/embed/videoseries';
+  else {
+    parkStatus.textContent = 'Paste a song’s Share link or a public playlist link.';
+    return;
+  }
+  if (hasPlaylist) embed.searchParams.set('list',playlist);
+  if (parkAudio.enabled) {
+    parkAudio.toggle();
+    showParkSound();
+  }
+  if (parkPlayer.getAttribute('src')!==embed.href) parkPlayer.src = embed.href;
+  if (parkDock.hidden) resizeParkPlayer(false);
+  parkDock.hidden = false;
+  document.body.classList.add('park-player-open');
+  parkStatus.textContent = '';
+  document.activeElement?.blur();
+  $('#activity').hidden = true;
+};
+
 parkButton.onclick = async ()=>{
   if (world.currentVenue()!=='park') return;
+  stopParkPlayer();
   parkButton.disabled = true;
   parkAudio.update(world.parkVolume());
   try {
@@ -282,8 +336,9 @@ function updateMediaVenue() {
   const venue = world.currentVenue();
   updateDining();
   parkAudio.update(world.parkVolume());
+  if (venue!=='park') stopParkPlayer();
   if (venue==='park') {
-    const title = parkSongAt().title;
+    const title = parkDock.hidden ? parkSongAt().title : 'Your YouTube selection';
     if (parkTrack.textContent!==title) parkTrack.textContent=title;
   }
   if (venue === previousVenue) return;

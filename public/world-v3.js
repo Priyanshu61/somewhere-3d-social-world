@@ -677,7 +677,10 @@ function frame(time) {
   updatePlayer(dt,seconds);
   for (const room of diningServices) room.update(dt,seconds);
   const park=destinations.park;
-  if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) playBand(parkSongAt().beat,dt,seconds);
+  if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) {
+    const beat=document.body.classList.contains('park-player-open') ? seconds*1.7 : parkSongAt().beat;
+    playBand(beat,dt,seconds);
+  }
   const venue=currentVenue();
   const cinema=venue==='cinema';
   const movie=cinema && screen.material.map?.isVideoTexture===true;
