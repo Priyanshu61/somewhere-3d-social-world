@@ -1,5 +1,7 @@
 # Assets and services
 
+- Asphalt 01 diffuse and normal textures: Charlotte Baglioni and Dario Barresi, Poly Haven, CC0, https://polyhaven.com/a/asphalt_01
+- Sunset River overlook artwork: an original image generated for Somewhere.
 - Brick Pavement photograph: Poly Haven, CC0, https://polyhaven.com/a/brick_pavement
 - Big Buck Bunny demo film: © 2008 Blender Foundation / www.bigbuckbunny.org, CC BY 3.0. https://peach.blender.org/about/
 - Evening in Somewhere: original procedurally composed ambient demo for this project.

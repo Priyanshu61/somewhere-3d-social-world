@@ -6,7 +6,7 @@ export function turnToward(avatar, angle, dt) {
 }
 
 export function animateAvatar(avatar, {
-  speed = 0, seated = false, airborne = false, rising = false, landing = 0, carrying = false
+  speed = 0, seated = false, airborne = false, rising = false, landing = 0, carrying = false, flying = false
 }, dt, time) {
   const state = avatar.userData;
   const {rig, limbs, eyes, head} = state;
@@ -23,8 +23,8 @@ export function animateAvatar(avatar, {
   state.smile.visible = true;
 
   rig.position.y = ease(rig.position.y, seated ? -.35 : airborne ? 0 : bob - .13 * landing, blend);
-  rig.rotation.x = ease(rig.rotation.x, seated ? 0 : airborne ? .11 : .08 * strength + .13 * run + .12 * landing, blend);
-  rig.rotation.z = ease(rig.rotation.z, seated || airborne ? 0 : stride * .043 * strength + breath * .009, blend);
+  rig.rotation.x = ease(rig.rotation.x, flying ? .08+.19*strength : seated ? 0 : airborne ? .11 : .08 * strength + .13 * run + .12 * landing, blend);
+  rig.rotation.z = ease(rig.rotation.z, flying ? .035*breath : seated || airborne ? 0 : stride * .043 * strength + breath * .009, blend);
   head.rotation.y = ease(head.rotation.y, breath * .095 * (1 - strength), blend);
   head.rotation.x = ease(head.rotation.x, -.03 * strength - .05 * run + breath * .018, blend);
 
@@ -43,6 +43,12 @@ export function animateAvatar(avatar, {
       knee = 1.48;
       shoulder = -.43;
       bend = -.28;
+    } else if (flying) {
+      thigh = -.14 + side*.06*breath;
+      knee = .31+.18*strength;
+      shoulder = -.32-.25*strength;
+      armOut = side*.18;
+      bend = -.83;
     } else if (airborne) {
       thigh = index === 0 ? -.58 : rising ? -.29 : -.17;
       knee = rising ? .82 : .43;

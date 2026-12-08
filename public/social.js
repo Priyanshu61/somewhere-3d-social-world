@@ -389,7 +389,7 @@ window.addEventListener('world-send',e=>{
     const moviePlaying = venue==='cinema' && !media.paused;
     gameSounds.update({
       outdoors:audible && (!venue || venue==='park'),
-      walking:audible && !moviePlaying && seat===null && y<=0 && pace>.32,
+      walking:audible && !moviePlaying && !e.detail.car && seat===null && y<=0 && pace>.32,
       running:pace>4.1
     });
     const now=performance.now(),value=JSON.stringify(e.detail);

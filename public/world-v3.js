@@ -7,11 +7,13 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=natural-light';
-import {animateAvatar,turnToward} from './avatar-motion.js?v=shared-dining';
+import {animateAvatar,turnToward} from './avatar-motion.js?v=frontiers';
 import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
 import {buildDiningRoom} from './dining.js?v=shared-dining';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
+import {buildFrontiers} from './world-frontiers.js';
+import {createTravel,flightCeiling} from './world-travel.js';
 import {parkSongAt} from './park-music.js?v=park-audio';
 
 export const destinations={
@@ -66,8 +68,38 @@ export function setMood(id) {
 }
 const mats=new Map(),colliders=[],cameraObjects=[],seats=[],roofs=[];let screen,screenLight;function material(c){if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c,roughness:.72}));return mats.get(c)}function mesh(geo,c,x,y,z,p=scene){const m=new T.Mesh(geo,typeof c==='number'?material(c):c);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}function box(w,h,d,c,x,y,z,p=scene,r=0){return mesh(r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d),c,x,y,z,p)}function sphere(r,c,x,y,z,p=scene){return mesh(new T.SphereGeometry(r,16,12),c,x,y,z,p)}function cyl(r,h,c,x,y,z,p=scene){return mesh(new T.CylinderGeometry(r,r,h,20),c,x,y,z,p)}function obstacle(w,h,d,c,x,y,z){const m=box(w,h,d,c,x,y,z);colliders.push({x,z,w,d});cameraObjects.push(m);return m}
 function textTexture(title,sub=''){const c=document.createElement('canvas');c.width=1024;c.height=256;const ctx=c.getContext('2d');ctx.fillStyle='#203c35';ctx.fillRect(0,0,1024,256);ctx.fillStyle='#f4e4bd';ctx.textAlign='center';ctx.font='500 65px Georgia';ctx.fillText(title,512,125);ctx.font='18px sans-serif';ctx.fillText(sub,512,185);const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;return texture}function sign(t,x,y,z,sub=''){return mesh(new T.PlaneGeometry(6,1.5),new T.MeshBasicMaterial({map:textTexture(t,sub)}),x,y,z)}
-function noise(base,lines=false){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,256,256);let n=11;for(let i=0;i<12000;i++){n=(n*16807)%2147483647;x.fillStyle=i%2?'#ffffff09':'#0000000c';x.fillRect(n%256,(n>>8)%256,lines?30:2,1)}if(lines){x.strokeStyle='#30271e55';for(let y=0;y<256;y+=32){x.beginPath();x.moveTo(0,y);x.lineTo(256,y);x.stroke()}}const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;return t}const wood=new T.MeshStandardMaterial({map:noise('#977553',true),roughness:.55}),grass=makeTerrainMaterial();box(160,.4,160,grass,0,-.25,0);const asphalt=new T.MeshStandardMaterial({map:noise('#555d5d'),roughness:.95});asphalt.map.repeat.set(2,25);for(const x of [-30,0,30])box(7,.04,110,asphalt,x,0,0);for(const z of [-24,3,30])box(74,.045,7,asphalt,0,0,z);
-const loader=new T.TextureLoader(),pave=loader.load('./assets/pavement.jpg');pave.colorSpace=T.SRGBColorSpace;pave.wrapS=pave.wrapT=T.RepeatWrapping;pave.repeat.set(3,3);const paveNormal=loader.load('./assets/pavement-normal.jpg');paveNormal.wrapS=paveNormal.wrapT=T.RepeatWrapping;paveNormal.repeat.set(3,3);const stone=new T.MeshStandardMaterial({map:pave,normalMap:paveNormal,normalScale:new T.Vector2(.35,.35),roughness:.95});for(const x of [-30,0,30])for(const s of [-1,1])box(1,.13,108,stone,x+s*4,.02,0);for(const z of [-24,3,30])for(const s of [-1,1])box(73,.14,1,stone,0,.02,z+s*4);for(const z of [-24,3,30])for(let x=-34;x<35;x+=4)if(Math.abs(x)>4&&Math.abs(x-30)>4&&Math.abs(x+30)>4)box(1.7,.015,.12,0xdfd9b5,x,.04,z);for(const x of [-30,0,30])for(let z=-49;z<49;z+=4)if(![-24,3,30].some(v=>Math.abs(v-z)<4))box(.12,.015,1.7,0xdfd9b5,x,.04,z);
+function noise(base,lines=false){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,256,256);let n=11;for(let i=0;i<12000;i++){n=(n*16807)%2147483647;x.fillStyle=i%2?'#ffffff09':'#0000000c';x.fillRect(n%256,(n>>8)%256,lines?30:2,1)}if(lines){x.strokeStyle='#30271e55';for(let y=0;y<256;y+=32){x.beginPath();x.moveTo(0,y);x.lineTo(256,y);x.stroke()}}const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;return t}const wood=new T.MeshStandardMaterial({map:noise('#977553',true),roughness:.55}),grass=makeTerrainMaterial();box(160,.4,160,grass,0,-.25,0);const loader=new T.TextureLoader();
+function roadTexture(url,colorSpace) {
+  const texture=loader.load(url);
+  texture.wrapS=texture.wrapT=T.RepeatWrapping;
+  texture.colorSpace=colorSpace;
+  texture.anisotropy=Math.min(8,renderer.capabilities.getMaxAnisotropy());
+  return texture;
+}
+const roadDiffuse=roadTexture('./assets/asphalt-diff.jpg',T.SRGBColorSpace);
+const roadNormal=roadTexture('./assets/asphalt-normal.jpg',T.NoColorSpace);
+function roadSurface(width,length) {
+  const geometry=new T.PlaneGeometry(width,length);
+  const uv=geometry.attributes.uv;
+  for(let index=0;index<uv.count;index++) uv.setXY(index,uv.getX(index)*width/2.1,uv.getY(index)*length/2.1);
+  return geometry;
+}
+const asphalt = new T.MeshStandardMaterial({
+  color:0x9ba4a1,map:roadDiffuse,normalMap:roadNormal,normalScale:new T.Vector2(.74,.74),roughness:.84
+});
+const street = roadSurface(7,110);
+for (const x of [-30,0,30]) {
+  const segment=mesh(street,asphalt,x,.021,0);
+  segment.rotation.x=-Math.PI/2;
+  segment.castShadow=false;
+}
+const crossStreet=roadSurface(74,7);
+for (const z of [-24,3,30]){
+  const segment=mesh(crossStreet,asphalt,0,.023,z);
+  segment.rotation.x=-Math.PI/2;
+  segment.castShadow=false;
+}
+const pave=loader.load('./assets/pavement.jpg');pave.colorSpace=T.SRGBColorSpace;pave.wrapS=pave.wrapT=T.RepeatWrapping;pave.repeat.set(3,3);const paveNormal=loader.load('./assets/pavement-normal.jpg');paveNormal.wrapS=paveNormal.wrapT=T.RepeatWrapping;paveNormal.repeat.set(3,3);const stone=new T.MeshStandardMaterial({map:pave,normalMap:paveNormal,normalScale:new T.Vector2(.35,.35),roughness:.95});for(const x of [-30,0,30])for(const s of [-1,1])box(1,.13,108,stone,x+s*4,.02,0);for(const z of [-24,3,30])for(const s of [-1,1])box(73,.14,1,stone,0,.02,z+s*4);for(const z of [-24,3,30])for(let x=-34;x<35;x+=4)if(Math.abs(x)>4&&Math.abs(x-30)>4&&Math.abs(x+30)>4)box(1.7,.015,.12,0xdfd9b5,x,.04,z);for(const x of [-30,0,30])for(let z=-49;z<49;z+=4)if(![-24,3,30].some(v=>Math.abs(v-z)<4))box(.12,.015,1.7,0xdfd9b5,x,.04,z);
 
 const hills=[[-49,-32],[48,-15],[-48,32],[48,42],[-22,-57],[23,57]];
 const vegetation=makeVegetation(scene,destinations,hills);
@@ -76,7 +108,11 @@ function tree(x,z,scale=1) {
   vegetation.tree(x,z,scale);
   colliders.push({x,z,w:.58*scale,d:.58*scale});
 }
-for(let i=0;i<70;i++){const x=(random()-.5)*140,z=(random()-.5)*130;if(Math.abs(x)>40||Math.abs(z)>53)tree(x,z,.8+random()*.6)}
+for (let i=0;i<70;i++) {
+  const x=(random()-.5)*140,z=(random()-.5)*130;
+  if (x>35 && (z>43 || z<-35) || x<-38 && z<-39 || x<-36 && z>-24 && z<40) continue;
+  if (Math.abs(x)>40 || Math.abs(z)>53) tree(x,z,.8+random()*.6);
+}
 for(const [x,z,scale] of [[-24,-14,1.14],[-8,-15,.9],[24,-16,1.04],[-24,19,1.18],[8,20,.91],[8,-35,1.06]]) {
   tree(x,z,scale);
 }
@@ -211,6 +247,27 @@ let yaw=0, pitch=.26, distance=6.5, dragging=false, immersive=false, snapCamera=
 let jumpHeight=0, jumpSpeed=0, landing=0, pace=0;
 
 const venueObjects={scene,box,cyl,sphere,mesh,sign,avatar,obstacle};
+const frontiers=buildFrontiers(venueObjects);
+const landmarks=Object.fromEntries([
+  ...frontiers.portals.filter(portal=>!portal.return).map((portal,index)=>['gateway-'+index,{...portal,label:portal.name+' portal',offset:0}]),
+  ['jetpack',{...frontiers.jetpack,name:'Sunset River',label:'Sunset River jetpack',offset:0}],
+  ['cars',{x:-2.05,z:-9,name:'Sports cars',label:'Sports cars',offset:0}]
+]);
+const waypoints={...destinations,...landmarks};
+for (const [id,place] of Object.entries(landmarks)) $('#destination').append(new Option(place.label,id));
+const travel=createTravel({scene,me,keys,frontiers,blocked,
+  land(position){ resetMotion(); me.position.set(position.x,0,position.z); },
+  look(angle){ me.rotation.y=angle; yaw=angle+Math.PI; pitch=.26; distance=travel.driving?8:6.5; snapCamera=true; },
+  portalEffect(){
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    $('#portalFlash').animate([{opacity:.52},{opacity:0}],{duration:380,easing:'ease-out'});
+  },
+  announce(message){emit('notice',message);}
+});
+const travelAction=$('#travelAction');
+const flightControl=$('#touchJump');
+const descendControl=$('#touchDescend');
+
 const diningRooms=Object.fromEntries(['cafe','restaurant'].map(id=>[
   id,buildDiningRoom(venueObjects,id,destinations[id],order=>emit('dining-update',order))
 ]));
@@ -249,6 +306,7 @@ export function disconnect(id) {
     const person=remotes.get(id);
     if (person) {
       const avatar=person.avatar;
+      travel.disconnect(avatar);
       avatar.visible=false;
       if (avatar!==friend) {
         scene.remove(avatar);
@@ -268,8 +326,10 @@ export function disconnect(id) {
 
 export function remoteMove(data,id='friend') {
   if (!data || ![data.x,data.z,data.r].every(Number.isFinite) || Math.abs(data.x)>75 || Math.abs(data.z)>75) return;
-  const seat=Number.isInteger(data.seat) && seats[data.seat] ? data.seat : null;
-  const y=seat===null && Number.isFinite(data.y) ? T.MathUtils.clamp(data.y,0,1.25) : 0;
+  const car=travel.validCar(data.car) ? data.car : null;
+  const jetpack=data.jetpack===true && !car;
+  const seat=!car && Number.isInteger(data.seat) && seats[data.seat] ? data.seat : null;
+  const y=!car && seat===null && Number.isFinite(data.y) ? T.MathUtils.clamp(data.y,0,jetpack?flightCeiling:1.25) : 0;
   let person=remotes.get(id);
   if (!person) {
     if (remotes.size>=9) return;
@@ -280,8 +340,8 @@ export function remoteMove(data,id='friend') {
     actor.visible=true;
     remotes.set(id,person);
   }
-  const pace=Number.isFinite(data.pace) ? T.MathUtils.clamp(data.pace,0,6.4) : null;
-  person.state={...data,seat,y,pace};
+  const pace=Number.isFinite(data.pace) ? T.MathUtils.clamp(data.pace,0,car?20:jetpack?13:6.4) : null;
+  person.state={...data,seat,y,pace,car,jetpack};
   customize(data.appearance,person.avatar);
   remote=remotes.values().next().value?.state||null;
 }
@@ -290,9 +350,9 @@ export function reserveSeat(id,who){const person=remotes.get(who);if(person)pers
 export function speech(text,mine=true,who='friend'){const id=mine?'speech':'friend-speech-'+who;let e=$('#'+id);if(!e){e=document.createElement('div');e.id=id;e.className='speech';$('#world').append(e)}e.textContent=text;e.dataset.until=String(performance.now()+6500);e.style.display='block'}
 
 export function choose(id) {
-  goal=Object.hasOwn(destinations,id) ? id : null;
+  goal=Object.hasOwn(waypoints,id) ? id : null;
   $('#destination').value=goal || '';
-  if (goal) emit('notice',destinations[goal].name+' marked on your map.');
+  if (goal) emit('notice',waypoints[goal].name+' marked on your map.');
 }
 
 export function reset() {
@@ -304,7 +364,7 @@ export function reset() {
 }
 
 export function getState() {
-  return {x:me.position.x,z:me.position.z,y:jumpHeight,r:me.rotation.y,pace,seat:seatId,appearance:{...me.userData.appearance}};
+  return {x:me.position.x,z:me.position.z,y:jumpHeight,r:me.rotation.y,pace,seat:seatId,car:travel.carId(),jetpack:travel.jetpack,appearance:{...me.userData.appearance}};
 }
 
 export function seatRequest(id,who='local') {
@@ -321,7 +381,7 @@ function resetMotion() {
 }
 
 export function applySeat(id) {
-  if (me.userData.meal) return false;
+  if (me.userData.meal || travel.driving) return false;
   if (id===null) {
     if (seatId===null) return true;
     const seat=seats[seatId];
@@ -417,6 +477,8 @@ export function parkVolume() {
 
 function interact() {
   if (me.userData.meal) return;
+  const action=seatId===null && travel.action();
+  if (action) return action.activate();
   if (seatId!==null) return applySeat(null);
   if (jumpHeight>0) return;
   const seat=seats.filter(s=>Math.hypot(me.position.x-s.x,me.position.z-s.z)<2.3 &&
@@ -478,9 +540,9 @@ window.addEventListener('keydown',event=>{
   if (me.userData.meal && (walking || key===' ' || key==='e')) return;
   if (immersive && (walking || key==='e')) watch(false);
   if (walking && seatId!==null && !applySeat(null)) return;
-  if (walking || key==='shift') keys.add(key);
+  if (walking || key==='shift' || key===' ') keys.add(key);
   if (event.repeat) return;
-  if (key===' ') startJump();
+  if (key===' ' && !travel.driving && !travel.jetpack) startJump();
   if (key==='e') interact();
   if (key==='f') menu();
   if (key==='q') emit('dining-taste');
@@ -489,8 +551,17 @@ window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
 window.addEventListener('blur',()=>keys.clear());
 window.addEventListener('focusin',()=>keys.clear());
 $('#sit').onclick=()=>{interact();$('#sit').blur()};
-$('#touchJump').onpointerdown=event=>{event.preventDefault();if(!menuOpen())startJump()};
-$('#touchJump').onclick=()=>{if(!menuOpen())startJump();$('#touchJump').blur()};
+for (const [button,key] of [[flightControl,' '],[descendControl,'shift']]) {
+  button.onpointerdown=event=>{
+    event.preventDefault();
+    if (menuOpen()) return;
+    button.setPointerCapture(event.pointerId);
+    keys.add(key);
+    if (key===' ' && !travel.jetpack && !travel.driving) startJump();
+  };
+  button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>keys.delete(key);
+}
+travelAction.onclick=()=>{if(!menuOpen()) interact();travelAction.blur();};
 $('#destination').onchange=event=>{choose(event.target.value);event.target.blur()};
 renderer.domElement.onpointerdown=event=>{
   if (immersive) return;
@@ -519,7 +590,7 @@ document.querySelectorAll('[data-key]').forEach(button=>{
 });
 
 function blocked(x,z) {
-  return colliders.some(collider=>Math.abs(x-collider.x)<collider.w/2+.28 &&
+  return frontiers.blocksWalk?.(x,z) || colliders.some(collider=>Math.abs(x-collider.x)<collider.w/2+.28 &&
     Math.abs(z-collider.z)<collider.d/2+.28);
 }
 
@@ -537,13 +608,13 @@ function minimap() {
     ctx.beginPath();ctx.moveTo(0,p(z));ctx.lineTo(220,p(z));ctx.stroke();
   }
   if (goal) {
-    const place=destinations[goal];
+    const place=waypoints[goal];
     ctx.strokeStyle='#fff1ba';
     ctx.lineWidth=2;
     ctx.setLineDash([3,4]);
     ctx.beginPath();
     ctx.moveTo(p(me.position.x),p(me.position.z));
-    ctx.lineTo(p(place.x),p(place.z+5.6));
+    ctx.lineTo(p(place.x),p(place.z+(place.offset ?? 5.6)));
     ctx.stroke();
     ctx.setLineDash([]);
   }
@@ -554,6 +625,15 @@ function minimap() {
     ctx.font='8px sans-serif';
     ctx.textAlign='center';
     ctx.fillText(place.name,p(place.x),p(place.z)+16);
+  }
+  for (const place of Object.values(landmarks)) {
+    const x=p(place.x),z=p(place.z);
+    ctx.fillStyle='#6b3972';
+    ctx.fillRect(x-2.5,z-2.5,5,5);
+    ctx.font='8px sans-serif';
+    ctx.textAlign='center';
+    ctx.fillStyle='#233b31';
+    ctx.fillText(place.name,T.MathUtils.clamp(x,24,196),T.MathUtils.clamp(z+(place.z>45?-9:12),10,212));
   }
   for (const [actor,color] of [[me,'#fff4cc'],...[...remotes.values()].map(person=>[person.avatar,'#7faecb'])]) {
     ctx.fillStyle=color;
@@ -566,8 +646,8 @@ map.onclick=event=>{
   const rect=map.getBoundingClientRect();
   const x=((event.clientX-rect.left)/rect.width*220-110)/1.8;
   const z=((event.clientY-rect.top)/rect.height*220-110)/1.8;
-  const closest=Object.keys(destinations).sort((a,b)=>
-    Math.hypot(x-destinations[a].x,z-destinations[a].z)-Math.hypot(x-destinations[b].x,z-destinations[b].z))[0];
+  const closest=Object.keys(waypoints).sort((a,b)=>
+    Math.hypot(x-waypoints[a].x,z-waypoints[a].z)-Math.hypot(x-waypoints[b].x,z-waypoints[b].z))[0];
   choose(closest);
 };
 
@@ -575,26 +655,31 @@ function updatePlayer(dt,time) {
   const seated=seatId!==null;
   const oldX=me.position.x, oldZ=me.position.z;
   const meal=me.userData.meal;
-  if (!seated && meal) {
+  if (travel.driving) {
+    pace=Math.round(travel.drive(dt)*10)/10;
+  } else if (!seated && meal) {
     velocity.set(0,0,0);
     turnToward(me,Math.atan2(meal.tableX-oldX,meal.tableZ-oldZ),dt);
   } else if (!seated) {
     direction.set(Number(keys.has('d')||keys.has('arrowright'))-Number(keys.has('a')||keys.has('arrowleft')),
       0,Number(keys.has('s')||keys.has('arrowdown'))-Number(keys.has('w')||keys.has('arrowup')));
     if (direction.lengthSq()) direction.normalize().applyAxisAngle(up,yaw);
-    const runSpeed=keys.has('shift')?6.2:3.3;
+    const runSpeed=travel.jetpack && jumpHeight>.3 ? 11 : keys.has('shift') ? 6.2 : 3.3;
     velocity.lerp(direction.multiplyScalar(runSpeed),1-Math.exp(-dt*(jumpHeight>0?4:11)));
     if (!direction.lengthSq() && velocity.lengthSq()<.0025) velocity.set(0,0,0);
     const x=T.MathUtils.clamp(oldX+velocity.x*dt,-60,60);
     const z=T.MathUtils.clamp(oldZ+velocity.z*dt,-60,60);
-    if (!blocked(x,oldZ)) me.position.x=x;
+    if (jumpHeight>7 || !blocked(x,oldZ)) me.position.x=x;
     else velocity.x=0;
-    if (!blocked(me.position.x,z)) me.position.z=z;
+    if (jumpHeight>7 || !blocked(me.position.x,z)) me.position.z=z;
     else velocity.z=0;
     if (velocity.lengthSq()>.045) turnToward(me,Math.atan2(velocity.x,velocity.z),dt);
   }
 
-  if (jumpHeight>0 || jumpSpeed>0) {
+  if (travel.jetpack && !travel.driving && !seated) {
+    const height=travel.fly(jumpHeight,dt);
+    jumpHeight=blocked(me.position.x,me.position.z) && jumpHeight>7 ? Math.max(7.1,height) : height;
+  } else if (jumpHeight>0 || jumpSpeed>0) {
     jumpHeight+=jumpSpeed*dt-.5*groundedGravity*dt*dt;
     jumpSpeed-=groundedGravity*dt;
     if (jumpHeight<=0) {
@@ -605,8 +690,10 @@ function updatePlayer(dt,time) {
   landing=Math.max(0,landing-dt*4.5);
   me.position.y=jumpHeight;
   const speed=dt>0?Math.hypot(me.position.x-oldX,me.position.z-oldZ)/dt:0;
-  pace=Math.round(speed*10)/10;
-  animateAvatar(me,{seated,speed,airborne:jumpHeight>0,rising:jumpSpeed>0,landing},dt,time);
+  if (!travel.driving) {
+    pace=Math.round(speed*10)/10;
+    animateAvatar(me,{seated,speed,airborne:jumpHeight>0,flying:travel.jetpack && jumpHeight>0,rising:jumpSpeed>0 || keys.has(' '),landing},dt,time);
+  }
 
   for (const {state,avatar:actor} of remotes.values()) {
     const oldX=actor.position.x, oldY=actor.position.y, oldZ=actor.position.z;
@@ -618,14 +705,20 @@ function updatePlayer(dt,time) {
     const inferred=dt>0?Math.min(6.4,Math.hypot(oldX-actor.position.x,oldZ-actor.position.z)/dt):0;
     const speed=state.pace ?? inferred;
     const airborne=actor.position.y>.06;
-    animateAvatar(actor,{seated:state.seat!==null,speed,airborne,rising:actor.position.y>oldY},dt,time);
+    travel.remoteTravel(actor,state,dt);
+    if (actor.visible) animateAvatar(actor,{seated:state.seat!==null,speed,airborne,flying:state.jetpack && airborne,rising:actor.position.y>oldY},dt,time);
   }
 }
 
 const ray=new T.Raycaster();
 function updateCamera(dt) {
-  const target=me.position.clone().add(new T.Vector3(0,seatId===null?1.55:1.2,0));
-  const desired=target.clone().add(new T.Vector3(Math.sin(yaw)*distance*Math.cos(pitch),Math.sin(pitch)*distance,Math.cos(yaw)*distance));
+  if (travel.driving && !dragging && Math.abs(travel.speed)>.5) {
+    const delta=T.MathUtils.euclideanModulo(me.rotation.y+Math.PI-yaw+Math.PI,2*Math.PI)-Math.PI;
+    yaw+=delta*(1-Math.exp(-dt*3.5));
+  }
+  const zoom=travel.driving ? distance+Math.min(2,Math.abs(travel.speed)*.1) : distance;
+  const target=me.position.clone().add(new T.Vector3(0,travel.driving ? 1 : seatId===null ? 1.55 : 1.2,0));
+  const desired=target.clone().add(new T.Vector3(Math.sin(yaw)*zoom*Math.cos(pitch),Math.sin(pitch)*zoom,Math.cos(yaw)*zoom));
   if (immersive) {
     const fitted=Math.max((9.6*screen.scale.x)/(2*Math.tan(camera.fov*Math.PI/360)*camera.aspect*.84),
       (5.4*screen.scale.y)/(2*Math.tan(camera.fov*Math.PI/360)*.76));
@@ -674,6 +767,7 @@ function frame(time) {
   last=time;
   const seconds=time/1000;
   sky.cloudOffset.value=time*.000019;
+  frontiers.update(seconds,me.position.x,me.position.z);
   updatePlayer(dt,seconds);
   for (const room of diningServices) room.update(dt,seconds);
   const park=destinations.park;
@@ -711,16 +805,27 @@ function frame(time) {
     emit('world-send',{type:'move',...getState()});
     netTime=time;
     minimap();
-    $('#location').textContent=destinations[venue]?.name || 'Somewhere Village';
+    $('#location').textContent=destinations[venue]?.name || frontiers.areaAt(me.position.x,me.position.z) || 'Somewhere Village';
     $('#sit').textContent=seatId!==null?'E · Stand':'E · Take a seat';
+    const action=seatId===null && travel.action();
+    travelAction.hidden=!action;
+    $('#sit').hidden=!!action;
+    if (action) travelAction.textContent='E · '+action.label;
+    descendControl.hidden=!travel.jetpack || travel.driving;
+    const flightLabel=travel.driving ? 'Brake' : travel.jetpack ? 'Rise' : '↑ Jump';
+    if (flightControl.textContent!==flightLabel) flightControl.textContent=flightLabel;
     let hint='Walk to a venue or mark a place on the map.';
     if (goal && goal!==venue) {
-      const target=destinations[goal];
-      hint='Walk to '+target.name+' · '+Math.round(Math.hypot(target.x-me.position.x,target.z+5.6-me.position.z))+' m';
+      const target=waypoints[goal];
+      hint=target.name+' · '+Math.round(Math.hypot(target.x-me.position.x,target.z+(target.offset ?? 5.6)-me.position.z))+' m';
     } else if (venue) {
       hint=venue==='park'?'F · Park music':venue==='games'?'F · Play three in a row':'E · Sit / stand · F · Venue menu';
     }
+    if (travel.driving) hint=Math.round(Math.abs(travel.speed)*3.6)+' km/h · WASD to drive · Space to brake · E to exit';
+    else if (action) hint='E · '+action.label;
+    else if (travel.jetpack && !venue) hint='Space · Rise | Shift · Descend | WASD · Fly';
     $('#interaction').textContent=hint;
+    document.body.classList.toggle('driving-world',travel.driving);
   }
   const waitingForMovie=cinema && !keys.size && $('#media').paused &&
     document.body.classList.contains('movie-transfer-active');
@@ -740,12 +845,14 @@ window.somewhereDiagnostics=()=>({
   peers:[...remotes].map(([id,person])=>({id,...person.state,meal:person.avatar.userData.meal?.style || null})),
   cinemaExpanded:immersive, goal, cafe:diningRooms.cafe.getState(),restaurant:diningRooms.restaurant.getState(),
   board:boardPieces.map(({cross,ring})=>cross.visible?'X':ring.visible?'O':null),seatCount:seats.length, venue:currentVenue(),
+  travel:{cars:travel.parked(),jetpack:frontiers.jetpack,portals:frontiers.portals.map(({name,x,z,target,return:back})=>({name,x,z,target,return:back}))},
   seats:seats.map(seat=>({...seat})), blocked:blocked(me.position.x,me.position.z),
   screenVideo:screen.material.map?.isVideoTexture===true, movieRendering, drawCalls:renderer.info.render.calls
 });
 
 export function resetSession() {
   disconnect();
+  travel.reset();
   for (const room of diningServices) room.reset();
   seatId=null;
   resetMotion();

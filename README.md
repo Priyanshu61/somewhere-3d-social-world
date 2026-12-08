@@ -28,6 +28,12 @@ No account or installation is required. Choose a nickname, create a room, send i
 
 If you enjoy the project, star the repository and share the [live app](https://somewhere-guest-world.somewhere-free.workers.dev/) with someone you want to meet there.
 
+## Explore beyond the village
+
+- Mark **Sea Beach**, **Hell**, or **Heaven** using the map or destination menu. Walk to the gateway and press **E**. Each destination has a return portal.
+- Find the Aster R, Tide GT, and Summit E along the central road. Press **E** to drive and exit, use **WASD** or the arrow keys to steer and accelerate, and press **Space** to brake. The car returns to its parking spot when you exit.
+- Collect the jetpack at **Sunset River**. Hold **Space** to climb, use **WASD** to fly, and hold **Shift** to descend. On touch screens, use **Rise** and **Descend**.
+
 ## Media sharing
 
 Inside Moonlight Cinema, the host opens **Activities → Browse video files** and chooses a movie up to 10 GB (10,000,000,000 bytes), such as MP4 with H.264 or WebM. Use Chrome or Edge to host. Friends enter the same cinema and choose **Activities → Watch live**. Guests can start watching without a copy of the movie. The host controls play, pause, and seeking.
