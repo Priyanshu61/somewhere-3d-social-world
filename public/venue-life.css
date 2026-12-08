@@ -139,3 +139,28 @@
   #parkMusicDock { bottom: 94px; }
   .park-player-open #activity { max-height: max(72px, calc(100dvh - 460px)); }
 }
+
+
+.npc-talk { margin: 0 0 8px; }
+.game-audio-settings { margin-top: 20px; padding-top: 16px; border-top: 1px solid #cfdccc; }
+#settings .game-audio-settings h3 { margin: 0 0 12px; }
+.game-audio-settings label { display: flex; align-items: center; gap: 8px; font-size: 12px; }
+.game-audio-settings output { margin-left: auto; }
+#gameSoundsVolume { display: block; width: 100%; margin: 6px 0 12px; accent-color: #46876e; }
+#npcVoices { accent-color: #46876e; }
+#npcCaption {
+  position: fixed;
+  z-index: 8;
+  left: 50%;
+  bottom: clamp(155px, 27vh, 230px);
+  transform: translateX(-50%);
+  width: max-content;
+  max-width: min(360px, calc(100vw - 44px));
+  padding: 9px 14px;
+  border-radius: 10px;
+  background: #163e34ee;
+  color: #fff9e6;
+  font-size: 13px;
+  text-align: center;
+  pointer-events: none;
+}
