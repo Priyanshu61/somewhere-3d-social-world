@@ -1,4 +1,4 @@
-import {createGameSounds} from './game-sounds.js?v=footfalls';
+import {createGameSounds} from './game-sounds.js?v=soft-steps';
 import {createNpcDialogue} from './npc-dialogue.js';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';

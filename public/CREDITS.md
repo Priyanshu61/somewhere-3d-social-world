@@ -5,10 +5,12 @@
 - Asphalt 01 diffuse and normal textures: Charlotte Baglioni and Dario Barresi, Poly Haven, CC0, https://polyhaven.com/a/asphalt_01
 - Sunset River overlook artwork: an original image generated for Somewhere.
 - Brick Pavement photograph: Poly Haven, CC0, https://polyhaven.com/a/brick_pavement
+- Aerial Beach 01, Wooden Planks, and Qwantani Sunset (Pure Sky): Poly Haven, CC0. https://polyhaven.com/a/aerial_beach_01, https://polyhaven.com/a/wooden_planks, and https://polyhaven.com/a/qwantani_sunset_puresky
+- Man and Woman character presets: Business Male 06 and Female Adult 07 from the Microsoft Rocketbox library, Copyright (c) 2020 Microsoft, MIT. The Shapeweld VRM conversions were repacked for in-game use. See [Rocketbox license](assets/ROCKETBOX-LICENSE.txt) and [Microsoft Rocketbox](https://github.com/microsoft/Microsoft-Rocketbox).
 - Big Buck Bunny demo film: © 2008 Blender Foundation / www.bigbuckbunny.org, CC BY 3.0. https://peach.blender.org/about/
 - Evening in Somewhere: original procedurally composed ambient demo for this project.
 - The Willow Trio: original compositions and procedurally generated instrumentals synthesized in the browser. Guest-selected YouTube songs and playlists play through the official embed.
-- Architecture, characters, instruments, furniture, trees, wood and ground materials: generated for this project.
+- Architecture, classic avatars, instruments, furniture, trees, and procedural wood and ground materials: generated for this project.
 - Three.js: MIT-licensed library, bundled locally under `vendor/`. See `THREE-LICENSE.txt`.
 - Netflix, Disney+, and Spotify are not integrated in the independent edition. Names identify requested services, not partnerships or endorsements.
 

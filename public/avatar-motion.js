@@ -1,3 +1,5 @@
+import {updateAvatarPreset} from './avatar-presets.js';
+
 const ease = (value, target, amount) => value + (target - value) * amount;
 
 export function turnToward(avatar, angle, dt) {
@@ -6,7 +8,7 @@ export function turnToward(avatar, angle, dt) {
 }
 
 export function animateAvatar(avatar, {
-  speed = 0, seated = false, airborne = false, rising = false, landing = 0, carrying = false, flying = false, ride = null
+  speed = 0, ground = 0, seated = false, airborne = false, rising = false, landing = 0, carrying = false, flying = false, ride = null
 }, dt, time) {
   const state = avatar.userData;
   const {rig, limbs, eyes, head} = state;
@@ -22,7 +24,7 @@ export function animateAvatar(avatar, {
   state.mouth.visible = false;
   state.smile.visible = true;
 
-  rig.position.y = ease(rig.position.y, seated ? -.35 : airborne ? 0 : bob - .13 * landing, blend);
+  rig.position.y = ease(rig.position.y, ground + (seated ? -.35 : airborne ? 0 : bob - .13 * landing), blend);
   rig.rotation.x = ease(rig.rotation.x, flying ? .08+.19*strength : seated ? 0 : airborne ? .11 : .08 * strength + .13 * run + .12 * landing, blend);
   rig.rotation.z = ease(rig.rotation.z, flying ? .035*breath : seated || airborne ? 0 : stride * .043 * strength + breath * .009, blend);
   if (ride) rig.rotation.x=ease(rig.rotation.x,ride.kind==='bike'?.16:.03,blend);
@@ -87,4 +89,5 @@ export function animateAvatar(avatar, {
     elbow.rotation.x = ease(elbow.rotation.x, bend, blend);
   });
   state.meal?.apply(state.meal.elapsed);
+  updateAvatarPreset(avatar);
 }

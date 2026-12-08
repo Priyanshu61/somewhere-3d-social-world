@@ -54,5 +54,13 @@ async function leave(){clearInterval(poll);clearTimeout(retry);generation++;sock
 $('#leaveRoom').onclick=()=>leave().catch(error);$('#enterWorld').onclick=$('#roomClose').onclick=()=>lobby.close();lobby.addEventListener('cancel',e=>{if(!client.connected)e.preventDefault()});
 $('#roomsButton').onclick=$('#invite').onclick=()=>{if(!client.user)auth.showModal();else if(client.room){renderRoom();lobby.showModal()}else home().catch(error)};
 $('#signOut').onclick=async()=>{if(!confirm('End this guest session? You will lose this guest identity and access to locked rooms. Joining again creates a new guest who needs host approval.'))return;try{await api('/auth/logout',{});generation++;clearInterval(poll);clearTimeout(retry);socket?.close();client.connected=false;client.room=null;client.user=null;for(const k of Object.keys(sessionStorage))if(k.startsWith('room-key-')||k.startsWith('room-invite-'))sessionStorage.removeItem(k);emit('room-left');lobby.close();mode('login');auth.showModal()}catch(e){error(e)}};
-window.addEventListener('avatar-change',e=>{if(client.user)api('/me',{avatar:e.detail},'PUT').catch(e=>notice('Could not save your look: '+e.message))});
+let avatarSave=Promise.resolve();
+window.addEventListener('avatar-change',e=>{
+ const userId=client.user?.id;
+ if (!userId) return;
+ const avatar=e.detail;
+ avatarSave=avatarSave.then(()=>{
+  if (client.user?.id===userId) return api('/me',{avatar},'PUT');
+ }).catch(error=>notice('Could not save your look: '+error.message));
+});
 export async function startRooms(){try{const data=await api('/me');client.user=data.user;applyUser();await home()}catch(e){if(e.status===401){mode('login');auth.showModal()}else{$('#authError').textContent=e.message;auth.showModal()}}}

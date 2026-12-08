@@ -6,11 +6,11 @@ const birdCalls = [
   [[0, .08, 2450, 3190], [.115, .08, 2520, 3210], [.25, .16, 3100, 2250]]
 ];
 
-const grass = {filter:'bandpass',frequency:1040,bandwidth:.7,length:.14,texture:.30,pitch:96,impact:.20};
-const pavement = {filter:'lowpass',frequency:2300,bandwidth:.7,length:.09,texture:.29,pitch:145,impact:.32};
-const sand = {filter:'bandpass',frequency:690,bandwidth:.6,length:.18,texture:.37,pitch:100,impact:.19};
-const volcanic = {filter:'bandpass',frequency:790,bandwidth:.75,length:.135,texture:.36,pitch:85,impact:.34};
-const wood = {filter:'lowpass',frequency:1900,bandwidth:.7,length:.09,texture:.22,pitch:173,impact:.37};
+const grass = {filter:'bandpass',frequency:820,bandwidth:.7,length:.16,texture:.25,pitch:85,impact:.12};
+const pavement = {filter:'lowpass',frequency:1250,bandwidth:.7,length:.12,texture:.23,pitch:108,impact:.18};
+const sand = {filter:'bandpass',frequency:610,bandwidth:.6,length:.19,texture:.30,pitch:84,impact:.10};
+const volcanic = {filter:'bandpass',frequency:710,bandwidth:.75,length:.15,texture:.28,pitch:81,impact:.17};
+const wood = {filter:'lowpass',frequency:1150,bandwidth:.7,length:.13,texture:.20,pitch:117,impact:.19};
 const surfaces = new Map([
   ['grass',grass], ['path',grass],
   ['asphalt',pavement], ['stone',pavement], ['road',pavement],
@@ -82,7 +82,7 @@ export function createGameSounds() {
   }
 
   function step(time,material,running,landed) {
-    const force = landed ? 1.35 : running ? 1.13 : 1;
+    const force = landed ? .82 : running ? .64 : .48;
     const length = material.length*(landed ? 1.4 : 1);
     const source = context.createBufferSource();
     const color = context.createBiquadFilter();
@@ -92,7 +92,7 @@ export function createGameSounds() {
     color.type = material.filter;
     color.frequency.value = material.frequency*(.85+Math.random()*.3);
     color.Q.value = material.bandwidth;
-    impactEnvelope(envelope,time,.014,length,material.texture*force);
+    impactEnvelope(envelope,time,.029,length,material.texture*force);
     source.connect(color).connect(envelope).connect(master);
     source.start(time);
     source.stop(time+length);
@@ -100,10 +100,10 @@ export function createGameSounds() {
     const heel = context.createOscillator();
     const body = context.createGain();
     const pitch = material.pitch*(.9+Math.random()*.2)*(landed ? .69 : 1);
-    const decay = landed ? .15 : .072;
+    const decay = landed ? .15 : .094;
     heel.frequency.setValueAtTime(pitch,time);
-    heel.frequency.exponentialRampToValueAtTime(pitch*.62,time+decay*.65);
-    impactEnvelope(body,time,.008,decay,material.impact*force);
+    heel.frequency.exponentialRampToValueAtTime(pitch*.79,time+decay*.76);
+    impactEnvelope(body,time,.027,decay,material.impact*force);
     heel.connect(body).connect(master);
     heel.start(time);
     heel.stop(time+decay);
@@ -135,12 +135,13 @@ export function createGameSounds() {
     source.loop=true;
     source.playbackRate.value=kind==='Hell'?.67:1;
     filter.type=kind==='Hell'?'lowpass':'bandpass';
-    filter.frequency.value=kind==='Hell'?225:410;
+    filter.frequency.value=kind==='Hell'?225:kind==='Sea Beach'?530:410;
     gain.gain.value=0;
     source.connect(filter).connect(gain).connect(master);
-    gain.gain.setTargetAtTime(kind==='Hell'?.17:.080,now,.35);
+    const bedLevel=kind==='Hell'?.17:kind==='Sea Beach'?.015:.080;
+    gain.gain.setTargetAtTime(bedLevel,now,.35);
     source.start(now);
-    realmBed={kind,gain,source};
+    realmBed={kind,gain,source,bedLevel};
   }
 
   function update({outdoors,walking,running,surface,realm,landed=false}) {
@@ -149,7 +150,11 @@ export function createGameSounds() {
     const hell = typeof realm==='string' && realm.toLowerCase()==='hell';
     const heaven = typeof realm==='string' && realm.toLowerCase()==='heaven';
     const hearBirds = !!outdoors && !hell && !heaven;
-    updateRealmBed(volume && outdoors && !document.hidden && (hell || heaven) ? realm : undefined,now);
+    updateRealmBed(volume && outdoors && !document.hidden && (hell || heaven || realm==='Sea Beach') ? realm : undefined,now);
+    if (realmBed?.kind==='Sea Beach') {
+      const swell=.55+.45*Math.sin(now*1.22+Math.sin(now*.39));
+      realmBed.gain.gain.setTargetAtTime(realmBed.bedLevel*(.55+swell*swell),now,.22);
+    }
     if (hearBirds!==wasOutside) {
       wasOutside = hearBirds;
       birds.gain.setTargetAtTime(hearBirds ? 1 : 0,now,.15);

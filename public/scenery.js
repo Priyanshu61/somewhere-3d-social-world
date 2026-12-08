@@ -70,15 +70,18 @@ export function makeSky(scene) {
         float height = max(0.0, ray.y);
         vec3 color = mix(horizon, zenith, pow(height, .65));
         float sunFacing = max(0.0, dot(ray, sunDirection));
-        color += sunlight * glow * (pow(sunFacing, 16.0) + .50 * pow(sunFacing, 250.0));
+        float haze = glow * (.65*pow(sunFacing,8.0) + .40*pow(sunFacing,72.0));
+        float thinClouds = 0.0;
         if (ray.y > .015) {
           vec2 field = ray.xz / (.28 + ray.y) * 3.4 + vec2(cloudOffset + 4.6, -3.8);
           float density = cloudDensity(field);
           float coverage = smoothstep(.46, .65, density) * smoothstep(.018,.15,height);
           float lit = smoothstep(.44, .70, density + .07 * noise(field * .62));
-          vec3 cloudColor = mix(cloudShade, cloud, lit);
+          vec3 cloudColor = mix(cloudShade, cloud + sunlight*haze*.55, lit);
           color = mix(color, cloudColor, coverage);
+          thinClouds = coverage;
         }
+        color += sunlight * haze * (1.0-.72*thinClouds);
         gl_FragColor = vec4(color,1.0);
         #include <colorspace_fragment>
       }`
@@ -106,6 +109,21 @@ export function makeTerrainMaterial() {
     normalMap:groundTexture('./assets/grass-normal.webp',T.NoColorSpace),
     normalScale:new T.Vector2(.48,.48)
   });
+}
+
+export function makeHill(seed) {
+  const hill=new T.PlaneGeometry(15,15,30,30).rotateX(-Math.PI/2);
+  const positions=hill.attributes.position, uv=hill.attributes.uv;
+  for (let i=0;i<positions.count;i++) {
+    const x=positions.getX(i), z=positions.getZ(i);
+    const radius=Math.hypot(x/7.4,z/7.4);
+    const base=Math.max(0,1-radius*radius);
+    const uneven=.35*Math.sin(x*.58+seed)*Math.sin(z*.49-seed);
+    positions.setY(i,base*base*(3.38+uneven));
+    uv.setXY(i,(x+seed)/160,(z-seed)/160);
+  }
+  hill.computeVertexNormals();
+  return hill;
 }
 
 function makeBark() {
@@ -175,10 +193,10 @@ export function makeVegetation(scene, destinations, hills) {
   const crownShape = new T.SphereGeometry(1,24,16);
   const positions = crownShape.attributes.position;
   const colors = [];
-  const bottom = new T.Color(0x4a6241), top = new T.Color(0xe4edab);
+  const bottom = new T.Color(0x68774d), top = new T.Color(0xe4edab);
   for (let i=0;i<positions.count;i++) {
     const x=positions.getX(i), y=positions.getY(i), z=positions.getZ(i);
-    const scale=1+Math.sin(x*13+y*17)*Math.cos(z*13)*.15 + Math.sin(z*18+y*12)*.06;
+    const scale=1+Math.sin(x*7+y*9)*Math.cos(z*8)*.096+Math.sin(z*12+y*10)*.039;
     positions.setXYZ(i,x*scale,y*scale,z*scale);
     const shade=bottom.clone().lerp(top,(y*.5+.5)*(.78+.17*Math.sin(x*10+z*8)**2));
     colors.push(shade.r,shade.g,shade.b);

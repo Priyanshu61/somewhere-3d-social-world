@@ -7,15 +7,17 @@ import {SSAOPass} from 'three/addons/postprocessing/SSAOPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
-import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=realms';
-import {animateAvatar,turnToward} from './avatar-motion.js?v=tandem';
+import {makeSky,makeHill,makeTerrainMaterial,makeVegetation} from './scenery.js?v=coast';
+import {animateAvatar,turnToward} from './avatar-motion.js?v=characters';
 import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
 import {buildDiningRoom} from './dining.js?v=shared-dining';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
 import {dressVillage} from './street-detail.js';
 import {attachAvatarDetails} from './avatar-detail.js';
+import {avatarPresets,clearAvatarPreset,showAvatarPreset} from './avatar-presets.js';
 import {buildFrontiers} from './world-frontiers.js';
+import {onBoardwalk} from './coast.js';
 import {createTravel,flightCeiling} from './world-travel.js';
 import {parkSongAt} from './park-music.js?v=park-audio';
 
@@ -46,20 +48,29 @@ const proceduralBackground = scene.background;
 const indoorReflections = scene.environment;
 const outdoorSkies = new Map();
 const loadedSkies = new Set();
-const skyFiles={sunny:'./assets/village-day.hdr',golden:'./assets/village-golden.hdr'};
+const skyFiles={sunny:'./assets/village-day.hdr',golden:'./assets/village-golden.hdr',coast:'./assets/coast-sunset.hdr'};
+function skyName() {
+  if (activeRealm==='Sea Beach' || sunsetRiver) return 'coast';
+  if (!activeRealm) return worldMood.name;
+  return null;
+}
+
 function setPhotographicSky(moodName) {
   const background=outdoorSkies.get(moodName);
   sky.dome.visible=!background;
   scene.background=background || proceduralBackground;
-  scene.backgroundIntensity=moodName==='golden' ? .72 : .86;
+  scene.backgroundIntensity=moodName==='coast' ? .115 : moodName==='golden' ? .72 : .86;
+  const rotation=moodName==='coast' ? .40+(sunsetRiver?Math.PI:0) : 0;
+  scene.backgroundRotation.y=scene.environmentRotation.y=rotation;
   scene.environment=background || indoorReflections;
+  if (activeRealm==='Sea Beach') frontiers.setCoastSky(background,scene.backgroundIntensity,rotation);
   if (!skyFiles[moodName] || loadedSkies.has(moodName)) return;
   loadedSkies.add(moodName);
   new RGBELoader().load(skyFiles[moodName],map=>{
     map.mapping=T.EquirectangularReflectionMapping;
     outdoorSkies.set(moodName,map);
-    if (!activeRealm && worldMood.name===moodName) applyAtmosphere();
-  },undefined,()=>{});
+    if (skyName()===moodName) applyAtmosphere();
+  },undefined,()=>loadedSkies.delete(moodName));
 }
 
 
@@ -70,8 +81,15 @@ const weather = {
   golden:{top:'#7888bd',horizon:'#eec19b',cloud:'#ffe1c4',shade:'#9495aa',glow:.45,sun:0xffb66e,power:2.8,ambient:1.1,position:[-45,20,15]},
   evening:{top:'#172d54',horizon:'#657b9a',cloud:'#9fa9c6',shade:'#526987',glow:.10,sun:0xaccaf5,power:.6,ambient:.75,position:[-35,29,15]}
 };
-let activeRealm=null;
+let activeRealm=null, sunsetRiver=false;
+const coastWeather={
+  top:'#66798a',horizon:'#e0b29b',cloud:'#f6d4a9',shade:'#9f8990',glow:.54,
+  sun:0xffc18b,power:2.55,ambient:1.20,position:[61,6.6,14],fog:[38,152],
+  ground:0xab8f77,fill:0xd1def4,reflection:.38
+};
+const riverWeather={...coastWeather,position:[-61,6.6,-14],power:2.16,ambient:1.36,fog:[46,137]};
 const realmWeather={
+  'Sea Beach':coastWeather,
   Hell:{top:'#100d19',horizon:'#35171d',cloud:'#67313a',shade:'#120d18',glow:.17,sun:0xff6038,power:1.35,ambient:.68,position:[-32,26,-5],fog:[10,68],ground:0x432037,fill:0xff9875,reflection:.07},
   Heaven:{top:'#9caee0',horizon:'#f5e8f3',cloud:'#fffbf5',shade:'#a9a6da',glow:.50,sun:0xffe4c1,power:2.2,ambient:1.42,position:[-24,38,-8],fog:[12,76],ground:0xb9b7dc,fill:0xf2f4ff,reflection:.41}
 };
@@ -85,10 +103,10 @@ export function setMood(id) {
 }
 
 function applyAtmosphere() {
-  const mood=realmWeather[activeRealm] || weather[worldMood.name];
+  const mood=realmWeather[activeRealm] || (sunsetRiver ? riverWeather : weather[worldMood.name]);
   const center=activeRealm ? frontiers.realmBounds(activeRealm) : null;
   worldMood.ambient=mood.ambient;
-  document.body.classList.toggle('evening-world',worldMood.name==='evening' && !activeRealm);
+  document.body.classList.toggle('evening-world',worldMood.name==='evening' && !activeRealm && !sunsetRiver);
   document.body.dataset.realm=activeRealm || '';
   sky.zenith.value.set(mood.top);
   sky.horizon.value.set(mood.horizon);
@@ -99,7 +117,7 @@ function applyAtmosphere() {
   scene.fog.color.set(mood.horizon);
   [scene.fog.near,scene.fog.far]=mood.fog || [42,135];
   proceduralBackground.set(mood.horizon);
-  setPhotographicSky(activeRealm ? null : worldMood.name);
+  setPhotographicSky(skyName());
   hemisphere.color.setHex(mood.fill ?? 0xc9dbef);
   hemisphere.groundColor.setHex(mood.ground ?? 0x807a58);
   scene.environmentIntensity=mood.reflection ?? .45;
@@ -110,7 +128,7 @@ function applyAtmosphere() {
   sun.target.position.set(center?(center.minX+center.maxX)/2:0,0,center?(center.minZ+center.maxZ)/2:0);
   sun.position.add(sun.target.position);
   sun.target.updateMatrixWorld();
-  fireflies.visible=worldMood.name==='evening' && !activeRealm;
+  fireflies.visible=worldMood.name==='evening' && !activeRealm && !sunsetRiver;
   architecture.visible=!activeRealm;
   renderer.shadowMap.needsUpdate=true;
 }
@@ -174,7 +192,10 @@ for (let i=0;i<70;i++) {
 for(const [x,z,scale] of [[-24,-14,1.14],[-8,-15,.9],[24,-16,1.04],[-24,19,1.18],[8,20,.91],[8,-35,1.06]]) {
   tree(x,z,scale);
 }
-for(const[x,z]of hills){for(let layer=0;layer<3;layer++){const size=12-layer*3;box(size,1.1,size,grass,x,layer*1.05+.35,z)}colliders.push({x,z,w:12,d:12})}
+for (const [x,z] of hills) {
+  mesh(makeHill(x+z),grass,x,-.045,z);
+  colliders.push({x,z,w:12,d:12});
+}
 function chair(id,x,z,r=0,c=0x8b7561){const g=new T.Group();g.position.set(x,0,z);g.rotation.y=r;scene.add(g);box(.72,.16,.72,c,0,.55,0,g,.07);box(.72,.7,.15,c,0,.98,-.29,g,.06);for(let a of [-.27,.27])for(let b of [-.27,.27])cyl(.035,.5,0x39443e,a,.25,b,g);seats.push({id:seats.length,venue:id,x,z,r,exit:{x:x+Math.sin(r)*.9,z:z+Math.cos(r)*.9}})}function lamp(x,z){cyl(.045,4.5,0x394740,x,2.2,z);cyl(.3,.12,0x2b3b35,x,4.45,z);sphere(.17,new T.MeshStandardMaterial({color:0xffe4b1,emissive:0xffcc7b,emissiveIntensity:2}),x,4.3,z)}for(let z=-45;z<=45;z+=12)for(let x of [-5,5])lamp(x,z);
 for(const[id,v]of Object.entries(destinations)){const{x,z}=v;
 const color=new T.MeshStandardMaterial({color:v.color,map:plasterMap,normalMap:plasterNormal,normalScale:new T.Vector2(.65,.65),roughness:.87,envMapIntensity:.35});
@@ -291,12 +312,38 @@ function avatar(color,{backpack=true,apron}={}) {
   limbs.push({leg,shin,arm,elbow});
  }
  root.userData={rig:g,head:headRig,limbs,eyes,mouth,smile,cloth,skin,hairMaterial,hairGroups,
-  appearance:{outfit:'coral',skin:'warm',hair:'swept'},waveUntil:0,stride:0,idleOffset:Math.random()*6};
+  appearance:{preset:'classic',outfit:'coral',skin:'warm',hair:'swept'},waveUntil:0,stride:0,idleOffset:Math.random()*6};
  attachAvatarDetails({box,sphere,mesh},root,{backpack,apron});
+ if (backpack) {
+  const classicModel=new T.Group();
+  classicModel.add(...g.children);
+  g.add(classicModel);
+  root.userData.classicModel=classicModel;
+ }
  return root;
 }
 export const me=avatar(0xe76f63),friend=avatar(0x329c9b);me.position.set(-16,0,6.5);me.rotation.y=Math.PI;friend.visible=false;
-export function customize(value,g=me){if(!value||typeof value!=='object')return;const a=g.userData.appearance;for(const key of ['outfit','skin'])if(looks[key][value[key]]!==undefined){a[key]=value[key];g.userData[key==='outfit'?'cloth':'skin'].color.setHex(looks[key][value[key]])}if(['swept','curly','bun'].includes(value.hair)){a.hair=value.hair;for(const[k,h]of Object.entries(g.userData.hairGroups))h.visible=k===value.hair}}
+export function customize(value,actor=me) {
+  if (!value || typeof value!=='object') return;
+  const {appearance,cloth,skin,hairGroups}=actor.userData;
+  if (Object.hasOwn(looks.outfit,value.outfit)) {
+    appearance.outfit=value.outfit;
+    cloth.color.setHex(looks.outfit[value.outfit]);
+  }
+  if (Object.hasOwn(looks.skin,value.skin)) {
+    appearance.skin=value.skin;
+    skin.color.setHex(looks.skin[value.skin]);
+  }
+  if (Object.hasOwn(hairGroups,value.hair)) {
+    appearance.hair=value.hair;
+    for (const [key,hair] of Object.entries(hairGroups)) hair.visible=key===value.hair;
+  }
+  const preset=avatarPresets.includes(value.preset) ? value.preset : 'classic';
+  if (appearance.preset===preset) return;
+  appearance.preset=preset;
+  const applied=showAvatarPreset(actor,preset);
+  if (actor===me) return applied;
+}
 export function previewAvatar(){yaw=me.rotation.y;pitch=.12;distance=3.5;immersive=false;snapCamera=true}
 export function wave(mine=true,id='friend'){const g=mine?me:remotes.get(id)?.avatar;if(g)g.userData.waveUntil=performance.now()+2500}
 const remotes=new Map(), keys=new Set();
@@ -312,10 +359,15 @@ const venueObjects={scene,box,cyl,sphere,mesh,sign,avatar,obstacle};
 const architecture=dressVillage({scene,box,cyl},roofs);
 const frontiers=buildFrontiers(venueObjects);
 const villageBounds={minX:-60,maxX:60,minZ:-60,maxZ:60};
-const realmAt=(x,z)=>{
-  const area=frontiers.areaAt(x,z);
-  return area==='Hell' || area==='Heaven' ? area : null;
-};
+const {realmAt}=frontiers;
+function updateAtmosphereLocation(x,z) {
+  const realm=realmAt(x,z);
+  const river=!realm && frontiers.areaAt(x,z)==='Sunset River';
+  if (realm===activeRealm && river===sunsetRiver) return;
+  activeRealm=realm;
+  sunsetRiver=river;
+  applyAtmosphere();
+}
 const landmarks=Object.fromEntries([
   ...frontiers.portals.filter(portal=>!portal.return).map((portal,index)=>['gateway-'+index,{...portal,label:portal.name+' portal',offset:0}]),
   ['jetpack',{...frontiers.jetpack,name:'Sunset River',label:'Sunset River jetpack',offset:0}],
@@ -327,13 +379,15 @@ const travel=createTravel({scene,me,keys,frontiers,blocked,
   land(position){
     resetMotion();
     me.position.set(position.x,0,position.z);
-    const realm=realmAt(position.x,position.z);
-    if (realm!==activeRealm) {
-      activeRealm=realm;
-      applyAtmosphere();
-    }
+    updateAtmosphereLocation(position.x,position.z);
   },
-  look(angle){ me.rotation.y=angle; yaw=angle+Math.PI; pitch=.26; distance=travel.riding?8:6.5; snapCamera=true; },
+  look(angle){
+    me.rotation.y=angle;
+    yaw=angle+Math.PI;
+    pitch=activeRealm==='Sea Beach'?.14:.26;
+    distance=travel.riding?8:6.5;
+    snapCamera=true;
+  },
   portalEffect(){
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     $('#portalFlash').animate([{opacity:.52},{opacity:0}],{duration:380,easing:'ease-out'});
@@ -383,6 +437,8 @@ export function disconnect(id) {
     if (person) {
       const avatar=person.avatar;
       travel.disconnect(id,avatar);
+      clearAvatarPreset(avatar);
+      avatar.userData.appearance.preset='classic';
       avatar.visible=false;
       if (avatar!==friend) {
         scene.remove(avatar);
@@ -684,9 +740,11 @@ function realmReturnGate() {
   return frontiers.portals.find(gate=>gate.return && realmAt(gate.x,gate.z)===activeRealm);
 }
 function mapRealm(bounds) {
-  const paint=activeRealm==='Hell' ?
-    {floor:'#38212b',frame:'#824332',text:'#ffe0be',trail:'#ffa27c'} :
-    {floor:'#dcdcf0',frame:'#a9abcc',text:'#393557',trail:'#997f46'};
+  const paint={
+    Hell:{floor:'#38212b',frame:'#824332',text:'#ffe0be',trail:'#ffa27c'},
+    Heaven:{floor:'#dcdcf0',frame:'#a9abcc',text:'#393557',trail:'#997f46'},
+    'Sea Beach':{floor:'#ddc9aa',frame:'#988263',text:'#413a31',trail:'#516f68'}
+  }[activeRealm];
   const u=x=>12+196*(x-bounds.minX)/(bounds.maxX-bounds.minX);
   const v=z=>29+179*(z-bounds.minZ)/(bounds.maxZ-bounds.minZ);
   ctx.fillStyle=paint.floor;
@@ -831,7 +889,8 @@ function updatePlayer(dt,time) {
   const speed=dt>0?Math.hypot(me.position.x-oldX,me.position.z-oldZ)/dt:0;
   if (!travel.riding) pace=Math.round(speed*10)/10;
   const localPose=travel.riderPose(me);
-  animateAvatar(me,{seated,speed,ride:localPose,airborne:jumpHeight>0,flying:travel.jetpack && jumpHeight>0,rising:jumpSpeed>0 || keys.has(' '),landing},dt,time);
+  const ground=onBoardwalk(me.position.x,me.position.z) ? .205 : 0;
+  animateAvatar(me,{seated,speed,ground,ride:localPose,airborne:jumpHeight>0,flying:travel.jetpack && jumpHeight>0,rising:jumpSpeed>0 || keys.has(' '),landing},dt,time);
   if (localPose) travel.riderPose(me);
 
   for (const [id,{state,avatar:actor}] of remotes) {
@@ -846,7 +905,8 @@ function updatePlayer(dt,time) {
   for (const [id,{state,avatar:actor}] of remotes) {
     const ride=travel.riderPose(actor,id);
     const airborne=actor.position.y>.06;
-    animateAvatar(actor,{seated:state.seat!==null,speed:state.pace ?? 0,ride,airborne,
+    const ground=onBoardwalk(actor.position.x,actor.position.z) ? .205 : 0;
+    animateAvatar(actor,{seated:state.seat!==null,speed:state.pace ?? 0,ground,ride,airborne,
       flying:state.jetpack && airborne,rising:false},dt,time);
     if (ride) travel.riderPose(actor,id);
   }
@@ -911,11 +971,7 @@ function frame(time) {
   const seconds=time/1000;
   sky.cloudOffset.value=time*.000019;
   updatePlayer(dt,seconds);
-  const realm=realmAt(me.position.x,me.position.z);
-  if (realm!==activeRealm) {
-    activeRealm=realm;
-    applyAtmosphere();
-  }
+  updateAtmosphereLocation(me.position.x,me.position.z);
   frontiers.update(seconds,me.position.x,me.position.z);
   for (const room of diningServices) room.update(dt,seconds);
   const park=destinations.park;
@@ -1030,7 +1086,7 @@ export function movementAudio() {
     (Math.abs(x)<37 && [-24,3,30].some(center=>Math.abs(z-center)<4.5));
   const indoors=venue && venue!=='park';
   const surface=activeRealm==='Hell'?'volcanic':activeRealm==='Heaven'?'stone':
-    area==='Sea Beach'?'sand':indoors?'wood':paved?'asphalt':'grass';
+    area==='Sea Beach'?(onBoardwalk(x,z)?'wood':'sand'):indoors?'wood':paved?'asphalt':'grass';
   const landed=landedForAudio;
   landedForAudio=false;
   return {outdoors:!indoors,realm:activeRealm,surface,landed,walking:!travel.riding && seatId===null && jumpHeight<=0 && pace>.32,running:pace>4.1};
