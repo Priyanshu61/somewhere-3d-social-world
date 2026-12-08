@@ -1,5 +1,6 @@
 import * as Three from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
+import {buildMotorcycle} from './motorcycle.js';
 
 const halfPi = Math.PI / 2;
 const materials = {
@@ -11,6 +12,12 @@ const materials = {
   glass: new Three.MeshPhysicalMaterial({
     color:0x182f3c,metalness:.35,roughness:.16,clearcoat:1,clearcoatRoughness:.08,envMapIntensity:1.4
   }),
+  cabinGlass: new Three.MeshPhysicalMaterial({
+    color:0x6c8e9b,metalness:.16,roughness:.15,clearcoat:1,clearcoatRoughness:.09,
+    transparent:true,opacity:.37,depthWrite:false,envMapIntensity:1.2,side:Three.DoubleSide
+  }),
+  leather: new Three.MeshStandardMaterial({color:0x29262b,roughness:.75}),
+  piping: new Three.MeshStandardMaterial({color:0x646069,roughness:.62}),
   led: new Three.MeshStandardMaterial({
     color:0xebfdff,emissive:0xa7eaff,emissiveIntensity:1.55,roughness:.18
   }),
@@ -24,17 +31,17 @@ const materials = {
 const carDesigns = [
   {
     id:'aster-r',name:'Aster R',color:0xde382e,halfLength:2.16,halfWidth:1.01,radius:.34,
-    axle:1.31,cabinHeight:1.2,cabinWidth:.67,cabinBack:-1.28,roofBack:-.58,roofFront:.23,cabinFront:.90,
-    x:-2.04,z:-14,yaw:0,spokes:7,spoiler:true,
+    axle:1.31,cabinHeight:1.21,cabinWidth:.75,cabinBack:-1.06,roofBack:-.58,roofFront:.28,cabinFront:.87,
+    x:-2.04,z:-14,yaw:0,spokes:7,convertible:true,seatY:.49,
     sections:[
-      [-1,.9,.51,.63],[-.89,.97,.58,.78],[-.65,1,.61,.81],[-.35,.91,.55,.72],
-      [.23,.89,.54,.68],[.58,.99,.59,.74],[.82,.95,.52,.65],[1,.77,.36,.48]
+      [-1,.83,.50,.60],[-.89,.97,.59,.74],[-.65,1,.64,.81],[-.45,.95,.61,.76],
+      [.08,.92,.57,.72],[.40,.94,.57,.73],[.58,.99,.61,.74],[.82,.95,.52,.65],[1,.77,.36,.48]
     ]
   },
   {
     id:'tide-gt',name:'Tide GT',color:0x236b9e,halfLength:2.3,halfWidth:1.02,radius:.36,
     axle:1.39,cabinHeight:1.33,cabinWidth:.72,cabinBack:-1.54,roofBack:-.97,roofFront:-.05,cabinFront:.65,
-    x:2.04,z:-8,yaw:Math.PI,spokes:10,
+    x:2.04,z:-8,yaw:Math.PI,spokes:10,seatY:.53,
     sections:[
       [-1,.83,.53,.65],[-.91,.94,.60,.73],[-.63,1,.64,.82],[-.27,.95,.59,.76],
       [.28,.94,.59,.73],[.61,1,.63,.77],[.87,.91,.57,.72],[1,.79,.49,.63]
@@ -43,7 +50,7 @@ const carDesigns = [
   {
     id:'summit-e',name:'Summit E',color:0x979c85,halfLength:2.23,halfWidth:1.03,radius:.38,
     axle:1.36,cabinHeight:1.49,cabinWidth:.77,cabinBack:-1.75,roofBack:-1.17,roofFront:.26,cabinFront:.89,
-    x:2.04,z:12,yaw:Math.PI,spokes:5,suv:true,
+    x:2.04,z:12,yaw:Math.PI,spokes:5,suv:true,seatY:.67,
     sections:[
       [-1,.87,.59,.82],[-.88,.95,.67,.91],[-.57,1,.68,.91],[-.25,.97,.65,.86],
       [.25,.95,.65,.84],[.61,1,.69,.88],[.86,.97,.61,.81],[1,.83,.51,.68]
@@ -131,10 +138,15 @@ function bodyGeometry(design) {
     const [size,belt,top] = sampleStations(design,z);
     const w = size*design.halfWidth;
     const opening = Math.min(belt-.024,wheelOpening(design,z));
+    // Drop the inner deck through the cabin while retaining both structural sills.
+    const cockpit = Three.MathUtils.smoothstep(z,design.cabinBack-.06,design.cabinBack+.15) *
+      (1-Three.MathUtils.smoothstep(z,design.cabinFront-.24,design.cabinFront+.02));
+    const inner = Three.MathUtils.lerp(top,.27,cockpit);
     rings.push([
       [-w*.88,opening,z],[-w,Math.min(top-.014,Math.max(belt-.11,opening+.02)),z],
       [-w*.99,belt,z],[-w*.8,Three.MathUtils.lerp(belt,top,.74),z],
-      [-w*.44,top-.008,z],[0,top,z],[w*.44,top-.008,z],
+      [-w*.67,top-.012,z],[-w*.605,inner,z],[0,inner,z],
+      [w*.605,inner,z],[w*.67,top-.012,z],
       [w*.8,Three.MathUtils.lerp(belt,top,.74),z],[w*.99,belt,z],
       [w,Math.min(top-.014,Math.max(belt-.11,opening+.02)),z],[w*.88,opening,z]
     ]);
@@ -158,7 +170,7 @@ function cabinGeometry(design) {
     [design.cabinFront,w*.91,sampleStations(design,design.cabinFront)[2]-.009,.015]
   ];
   const rings = shape.map(([z,halfWidth,top,sideHeight])=>{
-    const base = Math.min(top-.02,sampleStations(design,z)[2]-.055);
+    const base = Math.min(top-.02,sampleStations(design,z)[2]-.02);
     return [
       [-halfWidth,base,z],[-halfWidth*.84,top-sideHeight*.34,z],
       [-halfWidth*.61,top-.023,z],[0,top,z],[halfWidth*.61,top-.023,z],
@@ -166,7 +178,111 @@ function cabinGeometry(design) {
     ];
   });
   // Side glazing on all stations, tinted windshield and rear screen surrounding the painted roof.
-  return loft(rings,(slice,edge)=>edge===0 || edge===5 || slice<2 || slice>3 ? 1 : 0);
+  return loft(rings,(slice,edge)=>edge===0 || edge===5 || slice<2 || slice>3 ? 1 : 0,false);
+}
+
+function trimSpline(group,material,points,radius,segments=12) {
+  const curve = new Three.CatmullRomCurve3(points.map(point=>new Three.Vector3(...point)));
+  return addMesh(group,new Three.TubeGeometry(curve,segments,radius,6,false),material);
+}
+
+function roadsterScreen(group,design) {
+  const upper = [[-.62,1.12,.32],[-.40,1.185,.27],[0,1.205,.26],[.40,1.185,.27],[.62,1.12,.32]];
+  const lower = [[-.74,.707,.76],[-.48,.743,.8],[0,.755,.84],[.48,.743,.8],[.74,.707,.76]];
+  const glass = new Three.BufferGeometry();
+  const vertices = [], indices = [];
+  for (let index=0;index<upper.length;index++) {
+    vertices.push(...upper[index],...lower[index]);
+    if (!index) continue;
+    const a = 2*(index-1), b = a+1, c = a+2, d = a+3;
+    indices.push(a,b,c,b,d,c);
+  }
+  glass.setAttribute('position',new Three.Float32BufferAttribute(vertices,3));
+  glass.setIndex(indices);
+  glass.computeVertexNormals();
+  addMesh(group,glass,materials.cabinGlass);
+  trimSpline(group,materials.carbon,upper,.026);
+  trimSpline(group,materials.carbon,lower,.027);
+  for (const side of [0,4]) {
+    const top=upper[side], foot=lower[side];
+    trimSpline(group,design.paint,[top,[top[0]*1.14,(top[1]+foot[1])/2,(top[2]+foot[2])/2],foot],.044);
+  }
+  const mirror=panel(group,materials.carbon,0,1.105,.23,.205,.075,.033,.014);
+  mirror.rotation.y=.075;
+  panel(group,materials.steel,0,1.105,.206,.168,.051,.008,.007).rotation.y=.075;
+  for (const side of [-1,1]) {
+    trimSpline(group,materials.carbon,[[side*.12,.761,.788],[side*.30,.755,.80],[side*.54,.742,.774]],.012,7);
+  }
+}
+
+function roadsterDetails(group,design) {
+  for (const side of [-1,1]) {
+    const points = [[-.82,.65],[-.79,.54],[-.70,.32],[-.46,.285],[-.02,.29],
+      [.37,.307],[.58,.356],[.63,.52],[.63,.635]].map(([z,y])=>{
+      const [relativeWidth,belt] = sampleStations(design,z);
+      const outer = design.halfWidth*relativeWidth;
+      const factor = y>belt ? .94 : Three.MathUtils.lerp(.88,.999,Three.MathUtils.smoothstep(y,.18,belt-.11));
+      return [side*(outer*factor+.005),y,z];
+    });
+    trimSpline(group,materials.carbon,points,.006,22);
+    panel(group,materials.carbon,side*.53,.797,-1.35,.27,.018,.22,.013);
+    for (const z of [-1.405,-1.35,-1.295]) {
+      panel(group,design.paint,side*.53,.81,z,.271,.02,.016,.006);
+    }
+  }
+  const plate = panel(group,materials.carbon,0,.423,-2.169,.29,.124,.027,.018);
+  plate.rotation.x=.11;
+  panel(group,materials.steel,0,.423,-2.187,.25,.088,.014,.009).rotation.x=.11;
+  panel(group,materials.carbon,0,.423,-2.197,.172,.022,.01,.004);
+}
+
+function cockpit(group,design,seats) {
+  const front = design.cabinFront;
+  const dashY = design.suv ? .92 : .79;
+  panel(group,materials.leather,0,.34,-.03,1.24,.12,1.6,.044);
+  panel(group,materials.leather,0,dashY,front-.12,1.38,.19,.32,.072,true);
+  panel(group,materials.piping,0,dashY-.042,front-.295,1.18,.027,.014,.006);
+  panel(group,materials.carbon,0,.48,-.015,.17,.23,1.37,.057);
+  panel(group,materials.piping,0,.603,.215,.123,.02,.30,.017);
+  cylinder(group,materials.steel,0,.644,.26,.023,.09,12).rotation.z=-.18;
+  panel(group,materials.leather,.011,.697,.26,.07,.047,.059,.022);
+  for (const seat of seats) {
+    const {x,y,z} = seat;
+    panel(group,materials.leather,x,y-.045,z+.055,.453,.15,.50,.056,true);
+    panel(group,materials.piping,x,y+.033,z+.085,.277,.012,.359,.006);
+    for (const side of [-1,1]) {
+      panel(group,materials.leather,x+side*.193,y+.021,z+.027,.10,.111,.43,.041);
+    }
+    const back = panel(group,materials.leather,x,y+.267,z-.23,.424,.48,.146,.062,true);
+    back.rotation.x=-.17;
+    panel(group,materials.piping,x,y+.295,z-.146,.296,.328,.033,.014).rotation.x=-.17;
+    panel(group,materials.leather,x,y+.553,z-.29,.223,.156,.124,.044).rotation.x=-.17;
+    if (design.convertible) {
+      trimSpline(group,materials.alloy,[
+        [x-.23,.75,z-.40],[x-.20,1.132,z-.44],[x-.11,1.21,z-.464],
+        [x+.11,1.21,z-.464],[x+.20,1.132,z-.44],[x+.23,.75,z-.40]
+      ],.036,15);
+      panel(group,materials.carbon,x,.73,z-.455,.49,.076,.15,.034);
+    }
+  }
+  const wheel = new Three.Group();
+  wheel.position.set(seats[0].x,dashY+.017,front-.385);
+  wheel.rotation.x=-.27;
+  group.add(wheel);
+  addMesh(wheel,new Three.TorusGeometry(.171,.022,10,27),materials.leather);
+  panel(wheel,materials.carbon,0,0,0,.14,.117,.042,.021);
+  for (const side of [-1,1]) {
+    const spoke=panel(wheel,materials.alloy,side*.093,-.031,.003,.11,.038,.024,.009);
+    spoke.rotation.z=-side*.27;
+  }
+  panel(wheel,materials.steel,0,-.092,.005,.044,.116,.014,.007);
+  for (const shift of [-.087,.015,.117]) {
+    const dial=cylinder(group,materials.alloy,seats[0].x+shift,dashY+.08,front-.268,.043,.012,16);
+    dial.rotation.x=halfPi;
+    const face=cylinder(group,materials.carbon,dial.position.x,dial.position.y,dial.position.z-.009,.036,.012,16);
+    face.rotation.x=halfPi;
+    panel(group,materials.tail,face.position.x,face.position.y-.006,face.position.z-.009,.008,.027,.005,.002).rotation.z=.47;
+  }
 }
 
 function wheel(parent,design,side,front) {
@@ -248,10 +364,6 @@ function designDetails(model,design) {
     }
   }
   panel(model,suv ? materials.tail : materials.alloy,0,back[2]+.025,-l-.025,w*.87,.023,.018,.006);
-  if (design.spoiler) {
-    for (const side of [-1,1]) panel(model,materials.carbon,side*w*.53,.82,-l+.27,.072,.22,.13,.018);
-    panel(model,paint,0,.925,-l+.28,w*1.72,.087,.28,.035,true);
-  }
   if (suv) {
     for (const side of [-1,1]) {
       panel(model,materials.steel,side*.43,design.cabinHeight+.005,-.48,.05,.065,1.30,.016);
@@ -260,6 +372,7 @@ function designDetails(model,design) {
 }
 
 export function buildCar(id) {
+  if (id==='bullet') return buildMotorcycle();
   const design = carDesigns.find(car=>car.id===id);
   if (!design) return null;
   const {name,x,z,yaw} = design;
@@ -268,18 +381,26 @@ export function buildCar(id) {
   model.position.set(x,0,z);
   model.rotation.y = yaw;
   addMesh(model,bodyGeometry(design),design.paint,0,0,0,true);
-  addMesh(model,cabinGeometry(design),[design.paint,materials.glass],0,0,0,true);
+  const seats = [-.43,.43].map(x=>({x,y:design.seatY,z:design.convertible?-.29:-.25}));
+  if (design.convertible) {
+    roadsterScreen(model,design);
+    roadsterDetails(model,design);
+  } else addMesh(model,cabinGeometry(design),[design.paint,materials.cabinGlass],0,0,0,true);
+  cockpit(model,design,seats);
   designDetails(model,design);
   const wheels = [];
   for (const side of [-1,1]) {
     wheels.push(wheel(model,design,side,true),wheel(model,design,side,false));
   }
-  return {id,name,model,wheels,x,z,yaw,radius:design.radius};
+  const exhaust = design.suv ? [] : [-1,1].map(side=>({
+    x:side*design.halfWidth*.59,y:.26,z:-design.halfLength-.09
+  }));
+  return {id,name,model,wheels,x,z,yaw,radius:design.radius,kind:'car',seats,exhaust};
 }
 
 export function buildCars({scene}) {
-  return carDesigns.map(design=>{
-    const car = buildCar(design.id);
+  return [...carDesigns.map(design=>design.id),'bullet'].map(id=>{
+    const car = buildCar(id);
     scene.add(car.model);
     return car;
   });

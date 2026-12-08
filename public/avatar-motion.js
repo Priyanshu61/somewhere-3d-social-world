@@ -6,14 +6,14 @@ export function turnToward(avatar, angle, dt) {
 }
 
 export function animateAvatar(avatar, {
-  speed = 0, seated = false, airborne = false, rising = false, landing = 0, carrying = false, flying = false
+  speed = 0, seated = false, airborne = false, rising = false, landing = 0, carrying = false, flying = false, ride = null
 }, dt, time) {
   const state = avatar.userData;
   const {rig, limbs, eyes, head} = state;
   const blend = 1 - Math.exp(-dt * 15);
   const strength = Math.min(1, speed / 2.5);
   const run = Math.max(0, Math.min(1, (speed - 2.7) / 3.2));
-  if (!seated && !airborne) state.stride += dt * speed * 2.45;
+  if (!seated && !airborne && !ride) state.stride += dt * speed * 2.45;
   const stride = Math.sin(state.stride);
   const bob = Math.abs(Math.cos(state.stride)) * .056 * strength;
   const breath = Math.sin(time * 2.3 + state.idleOffset);
@@ -25,6 +25,7 @@ export function animateAvatar(avatar, {
   rig.position.y = ease(rig.position.y, seated ? -.35 : airborne ? 0 : bob - .13 * landing, blend);
   rig.rotation.x = ease(rig.rotation.x, flying ? .08+.19*strength : seated ? 0 : airborne ? .11 : .08 * strength + .13 * run + .12 * landing, blend);
   rig.rotation.z = ease(rig.rotation.z, flying ? .035*breath : seated || airborne ? 0 : stride * .043 * strength + breath * .009, blend);
+  if (ride) rig.rotation.x=ease(rig.rotation.x,ride.kind==='bike'?.16:.03,blend);
   head.rotation.y = ease(head.rotation.y, breath * .095 * (1 - strength), blend);
   head.rotation.x = ease(head.rotation.x, -.03 * strength - .05 * run + breath * .018, blend);
 
@@ -38,7 +39,20 @@ export function animateAvatar(avatar, {
     let armOut = side * .055;
     let bend = -.12 - .46 * run;
 
-    if (seated) {
+    if (ride?.kind==='bike') {
+      thigh = ride.driver ? -.62 : -.77;
+      knee = ride.driver ? 1.24 : 1.32;
+      shoulder = ride.driver ? -1.07 : -.72;
+      armOut = side * (ride.driver ? .17 : .04);
+      bend = ride.driver ? -.42 : -.68;
+      leg.rotation.z=ease(leg.rotation.z,side*.17,blend);
+    } else if (ride) {
+      thigh = -1.48;
+      knee = .93;
+      shoulder = ride.driver ? -.94 : -.54;
+      armOut = side * .06;
+      bend = ride.driver ? -.61 : -.72;
+    } else if (seated) {
       thigh = -1.52;
       knee = 1.48;
       shoulder = -.43;
@@ -65,6 +79,7 @@ export function animateAvatar(avatar, {
       bend = -.36 + Math.sin(time * 14) * .23;
       armOut = 2.48;
     }
+    if (ride?.kind!=='bike') leg.rotation.z=ease(leg.rotation.z,0,blend);
     leg.rotation.x = ease(leg.rotation.x, thigh, blend);
     shin.rotation.x = ease(shin.rotation.x, knee, blend);
     arm.rotation.x = ease(arm.rotation.x, shoulder, blend);

@@ -8,7 +8,7 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=realms';
-import {animateAvatar,turnToward} from './avatar-motion.js?v=frontiers';
+import {animateAvatar,turnToward} from './avatar-motion.js?v=tandem';
 import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
 import {buildDiningRoom} from './dining.js?v=shared-dining';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
@@ -333,7 +333,7 @@ const travel=createTravel({scene,me,keys,frontiers,blocked,
       applyAtmosphere();
     }
   },
-  look(angle){ me.rotation.y=angle; yaw=angle+Math.PI; pitch=.26; distance=travel.driving?8:6.5; snapCamera=true; },
+  look(angle){ me.rotation.y=angle; yaw=angle+Math.PI; pitch=.26; distance=travel.riding?8:6.5; snapCamera=true; },
   portalEffect(){
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     $('#portalFlash').animate([{opacity:.52},{opacity:0}],{duration:380,easing:'ease-out'});
@@ -382,7 +382,7 @@ export function disconnect(id) {
     const person=remotes.get(id);
     if (person) {
       const avatar=person.avatar;
-      travel.disconnect(avatar);
+      travel.disconnect(id,avatar);
       avatar.visible=false;
       if (avatar!==friend) {
         scene.remove(avatar);
@@ -418,11 +418,14 @@ export function remoteMove(data,id='friend') {
     actor.visible=true;
     remotes.set(id,person);
   }
+  const driveSpeed=Number.isFinite(data.driveSpeed) ? T.MathUtils.clamp(data.driveSpeed,-8,20) : undefined;
+  const steer=Number.isFinite(data.steer) ? T.MathUtils.clamp(data.steer,-1,1) : 0;
+  const throttle=Number.isFinite(data.throttle) ? T.MathUtils.clamp(data.throttle,0,1) : 0;
   const pace=Number.isFinite(data.pace) ? T.MathUtils.clamp(data.pace,0,car?20:jetpack?13:6.4) : null;
   if (person.state?.realm!==realm || Math.hypot(person.avatar.position.x-data.x,person.avatar.position.z-data.z)>38) {
     person.avatar.position.set(data.x,y,data.z);
   }
-  person.state={...data,seat,y,pace,car,jetpack,realm};
+  person.state={...data,seat,y,pace,car,jetpack,realm,driveSpeed,steer,throttle};
   customize(data.appearance,person.avatar);
   remote=remotes.values().next().value?.state||null;
 }
@@ -445,7 +448,7 @@ export function reset() {
 }
 
 export function getState() {
-  return {x:me.position.x,z:me.position.z,y:jumpHeight,r:me.rotation.y,pace,seat:seatId,car:travel.carId(),jetpack:travel.jetpack,appearance:{...me.userData.appearance}};
+  return {x:me.position.x,z:me.position.z,y:jumpHeight,r:me.rotation.y,pace,seat:seatId,car:travel.carId(),passenger:travel.passenger,...travel.motion(),jetpack:travel.jetpack,appearance:{...me.userData.appearance}};
 }
 
 export function seatRequest(id,who='local') {
@@ -463,7 +466,7 @@ function resetMotion() {
 }
 
 export function applySeat(id) {
-  if (me.userData.meal || travel.driving) return false;
+  if (me.userData.meal || travel.riding) return false;
   if (id===null) {
     if (seatId===null) return true;
     const seat=seats[seatId];
@@ -624,7 +627,7 @@ window.addEventListener('keydown',event=>{
   if (walking && seatId!==null && !applySeat(null)) return;
   if (walking || key==='shift' || key===' ') keys.add(key);
   if (event.repeat) return;
-  if (key===' ' && !travel.driving && !travel.jetpack) startJump();
+  if (key===' ' && !travel.riding && !travel.jetpack) startJump();
   if (key==='e') interact();
   if (key==='f') menu();
   if (key==='q') emit('dining-taste');
@@ -639,7 +642,7 @@ for (const [button,key] of [[flightControl,' '],[descendControl,'shift']]) {
     if (menuOpen()) return;
     button.setPointerCapture(event.pointerId);
     keys.add(key);
-    if (key===' ' && !travel.jetpack && !travel.driving) startJump();
+    if (key===' ' && !travel.jetpack && !travel.riding) startJump();
   };
   button.onpointerup=button.onpointercancel=button.onlostpointercapture=()=>keys.delete(key);
 }
@@ -789,6 +792,8 @@ function updatePlayer(dt,time) {
   const meal=me.userData.meal;
   if (travel.driving) {
     pace=Math.round(travel.drive(dt)*10)/10;
+  } else if (travel.passenger) {
+    pace=Math.round(travel.followPassenger()*10)/10;
   } else if (!seated && meal) {
     velocity.set(0,0,0);
     turnToward(me,Math.atan2(meal.tableX-oldX,meal.tableZ-oldZ),dt);
@@ -809,7 +814,7 @@ function updatePlayer(dt,time) {
     if (velocity.lengthSq()>.045) turnToward(me,Math.atan2(velocity.x,velocity.z),dt);
   }
 
-  if (travel.jetpack && !travel.driving && !seated) {
+  if (travel.jetpack && !travel.riding && !seated) {
     const height=travel.fly(jumpHeight,dt);
     jumpHeight=blocked(me.position.x,me.position.z) && jumpHeight>7 ? Math.max(7.1,height) : height;
   } else if (jumpHeight>0 || jumpSpeed>0) {
@@ -820,38 +825,42 @@ function updatePlayer(dt,time) {
       landing=1;
     }
   }
-  if (oldY>0 && jumpHeight===0 && !travel.driving && !seated) landedForAudio=true;
+  if (oldY>0 && jumpHeight===0 && !travel.riding && !seated) landedForAudio=true;
   landing=Math.max(0,landing-dt*4.5);
   me.position.y=jumpHeight;
   const speed=dt>0?Math.hypot(me.position.x-oldX,me.position.z-oldZ)/dt:0;
-  if (!travel.driving) {
-    pace=Math.round(speed*10)/10;
-    animateAvatar(me,{seated,speed,airborne:jumpHeight>0,flying:travel.jetpack && jumpHeight>0,rising:jumpSpeed>0 || keys.has(' '),landing},dt,time);
-  }
+  if (!travel.riding) pace=Math.round(speed*10)/10;
+  const localPose=travel.riderPose(me);
+  animateAvatar(me,{seated,speed,ride:localPose,airborne:jumpHeight>0,flying:travel.jetpack && jumpHeight>0,rising:jumpSpeed>0 || keys.has(' '),landing},dt,time);
+  if (localPose) travel.riderPose(me);
 
-  for (const {state,avatar:actor} of remotes.values()) {
+  for (const [id,{state,avatar:actor}] of remotes) {
     const oldX=actor.position.x, oldY=actor.position.y, oldZ=actor.position.z;
     const follow=1-Math.exp(-dt*12);
     actor.position.x=T.MathUtils.lerp(oldX,state.x,follow);
     actor.position.y=T.MathUtils.lerp(oldY,state.seat===null?state.y:0,follow);
     actor.position.z=T.MathUtils.lerp(oldZ,state.z,follow);
     turnToward(actor,state.r,dt);
-    const inferred=dt>0?Math.min(6.4,Math.hypot(oldX-actor.position.x,oldZ-actor.position.z)/dt):0;
-    const speed=state.pace ?? inferred;
-    const airborne=actor.position.y>.06;
-    travel.remoteTravel(actor,state,dt);
-    if (actor.visible) animateAvatar(actor,{seated:state.seat!==null,speed,airborne,flying:state.jetpack && airborne,rising:actor.position.y>oldY},dt,time);
+    travel.remoteTravel(id,actor,state,dt);
   }
+  for (const [id,{state,avatar:actor}] of remotes) {
+    const ride=travel.riderPose(actor,id);
+    const airborne=actor.position.y>.06;
+    animateAvatar(actor,{seated:state.seat!==null,speed:state.pace ?? 0,ride,airborne,
+      flying:state.jetpack && airborne,rising:false},dt,time);
+    if (ride) travel.riderPose(actor,id);
+  }
+  travel.updateEffects(dt);
 }
 
 const ray=new T.Raycaster();
 function updateCamera(dt) {
-  if (travel.driving && !dragging && Math.abs(travel.speed)>.5) {
+  if (travel.riding && !dragging && Math.abs(travel.speed)>.5) {
     const delta=T.MathUtils.euclideanModulo(me.rotation.y+Math.PI-yaw+Math.PI,2*Math.PI)-Math.PI;
     yaw+=delta*(1-Math.exp(-dt*3.5));
   }
-  const zoom=travel.driving ? distance+Math.min(2,Math.abs(travel.speed)*.1) : distance;
-  const target=me.position.clone().add(new T.Vector3(0,travel.driving ? 1 : seatId===null ? 1.55 : 1.2,0));
+  const zoom=travel.riding ? distance+Math.min(2,Math.abs(travel.speed)*.1) : distance;
+  const target=me.position.clone().add(new T.Vector3(0,travel.riding ? 1.25 : seatId===null ? 1.55 : 1.2,0));
   const desired=target.clone().add(new T.Vector3(Math.sin(yaw)*zoom*Math.cos(pitch),Math.sin(pitch)*zoom,Math.cos(yaw)*zoom));
   if (immersive) {
     const fitted=Math.max((9.6*screen.scale.x)/(2*Math.tan(camera.fov*Math.PI/360)*camera.aspect*.84),
@@ -951,8 +960,9 @@ function frame(time) {
     travelAction.hidden=!action;
     $('#sit').hidden=!!action || !!activeRealm;
     if (action) travelAction.textContent='E · '+action.label;
-    descendControl.hidden=!travel.jetpack || travel.driving;
+    descendControl.hidden=!travel.jetpack || travel.riding;
     const flightLabel=travel.driving ? 'Brake' : travel.jetpack ? 'Rise' : '↑ Jump';
+    flightControl.hidden=travel.passenger;
     if (flightControl.textContent!==flightLabel) flightControl.textContent=flightLabel;
     let hint='Walk to a venue or mark a place on the map.';
     if (goal && goal!==venue) {
@@ -966,10 +976,11 @@ function frame(time) {
       if (gate) hint='Village gate · '+Math.round(Math.hypot(gate.x-me.position.x,gate.z-me.position.z))+' m';
     }
     if (travel.driving) hint=Math.round(Math.abs(travel.speed)*3.6)+' km/h · WASD to drive · Space to brake · E to exit';
+    else if (travel.passenger) hint='Passenger · E to get out when stopped';
     else if (action) hint='E · '+action.label;
     else if (travel.jetpack && !venue) hint='Space · Rise | Shift · Descend | WASD · Fly';
     $('#interaction').textContent=hint;
-    document.body.classList.toggle('driving-world',travel.driving);
+    document.body.classList.toggle('driving-world',travel.riding);
   }
   const waitingForMovie=cinema && !keys.size && $('#media').paused &&
     document.body.classList.contains('movie-transfer-active');
@@ -1007,6 +1018,10 @@ export function resetSession() {
   reset();
 }
 
+export function setVehicleEffectsVolume(value) {travel.setEffectsVolume(value);}
+export function unlockVehicleEffects() {travel.unlockEffects();}
+window.addEventListener('room-disconnected',()=>travel.reset());
+
 export function movementAudio() {
   const {x,z}=me.position;
   const venue=currentVenue();
@@ -1018,7 +1033,7 @@ export function movementAudio() {
     area==='Sea Beach'?'sand':indoors?'wood':paved?'asphalt':'grass';
   const landed=landedForAudio;
   landedForAudio=false;
-  return {outdoors:!indoors,realm:activeRealm,surface,landed,walking:!travel.driving && seatId===null && jumpHeight<=0 && pace>.32,running:pace>4.1};
+  return {outdoors:!indoors,realm:activeRealm,surface,landed,walking:!travel.riding && seatId===null && jumpHeight<=0 && pace>.32,running:pace>4.1};
 }
 
 export function mediaVenue() {

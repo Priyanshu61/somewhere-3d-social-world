@@ -50,6 +50,7 @@ function applyGameAudioSettings(save=false) {
   const percent = Number(gameVolume.value);
   $('#gameSoundsPercent').value = percent+'%';
   gameSounds.setVolume(percent/100);
+  world.setVehicleEffectsVolume(percent/100);
   npcDialogue.setEnabled(npcVoices.checked);
   if (save) {
     try { localStorage.setItem(gameAudioKey,JSON.stringify({volume:percent,voices:npcVoices.checked})); } catch {}
@@ -63,6 +64,7 @@ function unlockGameAudio(event) {
   gameAudioUnlocked = true;
   npcDialogue.unlock();
   gameSounds.unlock();
+  world.unlockVehicleEffects();
 }
 window.addEventListener('click',unlockGameAudio,true);
 window.addEventListener('keydown',unlockGameAudio,true);
