@@ -6,10 +6,24 @@ const birdCalls = [
   [[0, .08, 2450, 3190], [.115, .08, 2520, 3210], [.25, .16, 3100, 2250]]
 ];
 
+const grass = {filter:'bandpass',frequency:1040,bandwidth:.7,length:.14,texture:.30,pitch:96,impact:.20};
+const pavement = {filter:'lowpass',frequency:2300,bandwidth:.7,length:.09,texture:.29,pitch:145,impact:.32};
+const sand = {filter:'bandpass',frequency:690,bandwidth:.6,length:.18,texture:.37,pitch:100,impact:.19};
+const volcanic = {filter:'bandpass',frequency:790,bandwidth:.75,length:.135,texture:.36,pitch:85,impact:.34};
+const wood = {filter:'lowpass',frequency:1900,bandwidth:.7,length:.09,texture:.22,pitch:173,impact:.37};
+const surfaces = new Map([
+  ['grass',grass], ['path',grass],
+  ['asphalt',pavement], ['stone',pavement], ['road',pavement],
+  ['sand',sand], ['beach',sand],
+  ['volcanic',volcanic], ['lava',volcanic], ['ash',volcanic],
+  ['wood',wood], ['indoors',wood]
+]);
+
 export function createGameSounds() {
   let context, master, birds, footstepNoise, unlocking;
+  let realmBed, windBuffer;
   let volume = defaultVolume;
-  let wasOutside = false, wasWalking = false;
+  let wasOutside = false, wasWalking = false, wasRunning = false, wasLanded = false;
   let nextBird = 0, nextFootstep = 0;
 
   async function unlock() {
@@ -28,7 +42,7 @@ export function createGameSounds() {
         birds.gain.value = 0;
         birds.connect(master);
 
-        footstepNoise = context.createBuffer(1,Math.ceil(context.sampleRate*.15),context.sampleRate);
+        footstepNoise = context.createBuffer(1,Math.ceil(context.sampleRate*.29),context.sampleRate);
         const samples = footstepNoise.getChannelData(0);
         for (let i=0; i<samples.length; i++) samples[i] = Math.random()*2-1;
       }
@@ -61,21 +75,38 @@ export function createGameSounds() {
     }
   }
 
-  function step(time,outdoors,running) {
+  function impactEnvelope(envelope,time,attack,length,peak) {
+    envelope.gain.setValueAtTime(.0001,time);
+    envelope.gain.exponentialRampToValueAtTime(peak,time+attack);
+    envelope.gain.exponentialRampToValueAtTime(.0001,time+length);
+  }
+
+  function step(time,material,running,landed) {
+    const force = landed ? 1.35 : running ? 1.13 : 1;
+    const length = material.length*(landed ? 1.4 : 1);
     const source = context.createBufferSource();
     const color = context.createBiquadFilter();
     const envelope = context.createGain();
-    const length = outdoors ? .108 : .067;
     source.buffer = footstepNoise;
-    source.playbackRate.value = .95+Math.random()*.12;
-    color.type = 'lowpass';
-    color.frequency.value = outdoors ? 660 : 390;
-    envelope.gain.setValueAtTime(.0001,time);
-    envelope.gain.exponentialRampToValueAtTime(running ? .19 : .13,time+.009);
-    envelope.gain.exponentialRampToValueAtTime(.0001,time+length);
+    source.playbackRate.value = .9+Math.random()*.16;
+    color.type = material.filter;
+    color.frequency.value = material.frequency*(.85+Math.random()*.3);
+    color.Q.value = material.bandwidth;
+    impactEnvelope(envelope,time,.014,length,material.texture*force);
     source.connect(color).connect(envelope).connect(master);
     source.start(time);
     source.stop(time+length);
+
+    const heel = context.createOscillator();
+    const body = context.createGain();
+    const pitch = material.pitch*(.9+Math.random()*.2)*(landed ? .69 : 1);
+    const decay = landed ? .15 : .072;
+    heel.frequency.setValueAtTime(pitch,time);
+    heel.frequency.exponentialRampToValueAtTime(pitch*.62,time+decay*.65);
+    impactEnvelope(body,time,.008,decay,material.impact*force);
+    heel.connect(body).connect(master);
+    heel.start(time);
+    heel.stop(time+decay);
   }
 
   function setVolume(value) {
@@ -84,27 +115,68 @@ export function createGameSounds() {
     if (master) master.gain.setTargetAtTime(volume,context.currentTime,.055);
   }
 
-  function update({outdoors,walking,running}) {
+  function updateRealmBed(kind,now) {
+    if (realmBed?.kind===kind) return;
+    if (realmBed) {
+      realmBed.gain.gain.setTargetAtTime(0,now,.18);
+      realmBed.source.stop(now+.75);
+      realmBed=null;
+    }
+    if (!kind) return;
+    if (!windBuffer) {
+      windBuffer=context.createBuffer(1,Math.floor(context.sampleRate*2.4),context.sampleRate);
+      const noise=windBuffer.getChannelData(0);
+      for (let i=0;i<noise.length;i++) noise[i]=Math.random()*2-1;
+    }
+    const source=context.createBufferSource();
+    const filter=context.createBiquadFilter();
+    const gain=context.createGain();
+    source.buffer=windBuffer;
+    source.loop=true;
+    source.playbackRate.value=kind==='Hell'?.67:1;
+    filter.type=kind==='Hell'?'lowpass':'bandpass';
+    filter.frequency.value=kind==='Hell'?225:410;
+    gain.gain.value=0;
+    source.connect(filter).connect(gain).connect(master);
+    gain.gain.setTargetAtTime(kind==='Hell'?.17:.080,now,.35);
+    source.start(now);
+    realmBed={kind,gain,source};
+  }
+
+  function update({outdoors,walking,running,surface,realm,landed=false}) {
     if (context?.state!=='running') return;
     const now = context.currentTime;
-    if (outdoors!==wasOutside) {
-      wasOutside = outdoors;
-      birds.gain.setTargetAtTime(outdoors ? 1 : 0,now,.15);
+    const hell = typeof realm==='string' && realm.toLowerCase()==='hell';
+    const heaven = typeof realm==='string' && realm.toLowerCase()==='heaven';
+    const hearBirds = !!outdoors && !hell && !heaven;
+    updateRealmBed(volume && outdoors && !document.hidden && (hell || heaven) ? realm : undefined,now);
+    if (hearBirds!==wasOutside) {
+      wasOutside = hearBirds;
+      birds.gain.setTargetAtTime(hearBirds ? 1 : 0,now,.15);
       nextBird = now+1.2+Math.random()*2;
     }
     if (walking && !wasWalking) nextFootstep = now;
+    if (walking && running && !wasRunning) nextFootstep = Math.min(nextFootstep,now+.16);
     wasWalking = walking;
+    wasRunning = running;
+    const justLanded = landed && !wasLanded;
+    wasLanded = landed;
     if (!volume || document.hidden) return;
 
-    if (outdoors && now>=nextBird) {
+    if (hearBirds && now>=nextBird) {
       chirp(now);
       nextBird = now+7+Math.random()*8;
     }
-    if (walking && now>=nextFootstep) {
-      step(now,outdoors,running);
-      nextFootstep = now+(running ? .24 : .43);
+    if (justLanded || (walking && now>=nextFootstep)) {
+      const key = typeof surface==='string' ? surface.toLowerCase() : '';
+      const material = surfaces.get(key) || (outdoors ? hell ? volcanic : grass : wood);
+      step(now,material,running,justLanded);
+      nextFootstep = now+(justLanded ? .26 : running ? .24 : .41);
     }
   }
 
+  document.addEventListener('visibilitychange',()=>{
+    if (document.hidden && context?.state==='running' && realmBed) updateRealmBed(undefined,context.currentTime);
+  });
   return {unlock,setVolume,update};
 }

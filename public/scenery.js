@@ -87,40 +87,25 @@ export function makeSky(scene) {
   sky.frustumCulled = false;
   sky.renderOrder = -10;
   scene.add(sky);
-  return uniforms;
+  return {...uniforms,dome:sky};
 }
 
 export function makeTerrainMaterial() {
-  const random = randomSource(7163);
-  const soil = texture(512, (ctx, size) => {
-    ctx.fillStyle = '#718653';
-    ctx.fillRect(0, 0, size, size);
-    const patchColors = ['#4d714341','#a4a66761','#7d914d80','#404d2a33','#baa66c57'];
-    for (let i = 0; i < 120; i++) {
-      const x = random()*size, y = random()*size, radius = 11+random()*34;
-      for (const u of [-size,0,size]) for (const v of [-size,0,size]) {
-        const cx = x+u, cy = y+v;
-        if (cx+radius < 0 || cy+radius < 0 || cx-radius > size || cy-radius > size) continue;
-        const patch = ctx.createRadialGradient(cx,cy,0,cx,cy,radius);
-        patch.addColorStop(0, patchColors[i%patchColors.length]);
-        patch.addColorStop(1, '#657f4300');
-        ctx.fillStyle = patch;
-        ctx.fillRect(cx-radius,cy-radius,radius*2,radius*2);
-      }
-    }
-    const blades = ['#253c2244','#adc47f60','#4b662855','#cfb67538','#6a8a4e77'];
-    ctx.lineWidth = .8;
-    for (let i = 0; i < 18000; i++) {
-      const x = random()*size, y = random()*size;
-      ctx.strokeStyle = blades[i%blades.length];
-      ctx.beginPath();
-      ctx.moveTo(x,y);
-      ctx.lineTo(x+(random()-.46)*4,y-1-random()*5);
-      ctx.stroke();
-    }
-  }, true);
-  soil.repeat.set(14,14);
-  return new T.MeshStandardMaterial({map:soil,roughness:1,envMapIntensity:.22});
+  const textureLoader=new T.TextureLoader();
+  function groundTexture(url,colorSpace) {
+    const map=textureLoader.load(url);
+    map.colorSpace=colorSpace;
+    map.wrapS=map.wrapT=T.RepeatWrapping;
+    map.repeat.set(35,35);
+    map.anisotropy=8;
+    return map;
+  }
+  return new T.MeshStandardMaterial({
+    color:0xa7b792,roughness:.94,envMapIntensity:.19,
+    map:groundTexture('./assets/grass-diff.webp',T.SRGBColorSpace),
+    normalMap:groundTexture('./assets/grass-normal.webp',T.NoColorSpace),
+    normalScale:new T.Vector2(.48,.48)
+  });
 }
 
 function makeBark() {
@@ -182,12 +167,12 @@ export function makeVegetation(scene, destinations, hills) {
   const bark = makeBark();
   const leafMap = makeLeaves();
   const crownMaterial = new T.MeshStandardMaterial({
-    color:0xffffff, map:makeLeaves(true), vertexColors:true, roughness:.98, envMapIntensity:.2
+    color:0xffffff, map:makeLeaves(true), vertexColors:true, roughness:.91, envMapIntensity:.32
   });
   const sprayMaterial = new T.MeshStandardMaterial({
     map:leafMap, side:T.DoubleSide, alphaTest:.46, roughness:1, envMapIntensity:.18
   });
-  const crownShape = new T.SphereGeometry(1, 12, 8);
+  const crownShape = new T.SphereGeometry(1,24,16);
   const positions = crownShape.attributes.position;
   const colors = [];
   const bottom = new T.Color(0x4a6241), top = new T.Color(0xe4edab);
@@ -219,8 +204,8 @@ export function makeVegetation(scene, destinations, hills) {
     transform.scale.set(radius*1.12,radius*(.71+random()*.26),radius);
     transform.updateMatrix();
     crownTransforms.push({matrix:transform.matrix.clone(),tint});
-    for (let i=0;i<7;i++) {
-      const angle=(i/7+random()*.14)*Math.PI*2;
+    for (let i=0;i<10;i++) {
+      const angle=(i/10+random()*.14)*Math.PI*2;
       const spread = radius*(.72+random()*.24);
       transform.position.set(center.x+Math.cos(angle)*spread,
         center.y+(random()-.35)*radius, center.z+Math.sin(angle)*spread);

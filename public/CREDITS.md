@@ -1,5 +1,7 @@
 # Assets and services
 
+- Kloppenheim 05 and 06 (Pure Sky) HDRIs: Greg Zaal and Jarod Guest, Poly Haven, CC0. https://polyhaven.com/a/kloppenheim_05_puresky and https://polyhaven.com/a/kloppenheim_06_puresky
+- Grass Ground, White Stucco, and Dark Rock surface scans: Poly Haven, CC0. https://polyhaven.com/a/grass_ground, https://polyhaven.com/a/white_stucco, and https://polyhaven.com/a/dark_rock
 - Asphalt 01 diffuse and normal textures: Charlotte Baglioni and Dario Barresi, Poly Haven, CC0, https://polyhaven.com/a/asphalt_01
 - Sunset River overlook artwork: an original image generated for Somewhere.
 - Brick Pavement photograph: Poly Haven, CC0, https://polyhaven.com/a/brick_pavement

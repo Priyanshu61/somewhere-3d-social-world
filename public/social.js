@@ -1,4 +1,4 @@
-import {createGameSounds} from './game-sounds.js';
+import {createGameSounds} from './game-sounds.js?v=footfalls';
 import {createNpcDialogue} from './npc-dialogue.js';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
@@ -383,14 +383,13 @@ let lastMove='',lastMoveAt=0,previousVenue=null;
 window.addEventListener('world-send',e=>{
   if(e.detail.type==='move'){
     updateMediaVenue();
-    const {pace,seat,y} = e.detail;
-    const venue = world.currentVenue();
-    const audible = !document.hidden && !document.querySelector('dialog[open]');
-    const moviePlaying = venue==='cinema' && !media.paused;
-    gameSounds.update({
-      outdoors:audible && (!venue || venue==='park'),
-      walking:audible && !moviePlaying && !e.detail.car && seat===null && y<=0 && pace>.32,
-      running:pace>4.1
+    const movement=world.movementAudio();
+    const audible=!document.hidden && !document.querySelector('dialog[open]') &&
+      !(world.mediaVenue()==='cinema' && !media.paused);
+    gameSounds.update({...movement,
+      outdoors:audible && movement.outdoors,
+      walking:audible && movement.walking,
+      landed:audible && movement.landed
     });
     const now=performance.now(),value=JSON.stringify(e.detail);
     if(now-lastMoveAt<200||value===lastMove&&now-lastMoveAt<8000)return;

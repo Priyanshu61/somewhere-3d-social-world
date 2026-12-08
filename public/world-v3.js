@@ -1,4 +1,5 @@
 ﻿import {chooseSeatExit} from './seating.js';
+import {RGBELoader} from 'three/addons/loaders/RGBELoader.js';
 import {RoomEnvironment} from 'three/addons/environments/RoomEnvironment.js';
 import {EffectComposer} from 'three/addons/postprocessing/EffectComposer.js';
 import {RenderPass} from 'three/addons/postprocessing/RenderPass.js';
@@ -6,12 +7,14 @@ import {SSAOPass} from 'three/addons/postprocessing/SSAOPass.js';
 import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
-import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=natural-light';
+import {makeSky,makeTerrainMaterial,makeVegetation} from './scenery.js?v=realms';
 import {animateAvatar,turnToward} from './avatar-motion.js?v=frontiers';
 import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
 import {buildDiningRoom} from './dining.js?v=shared-dining';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
+import {dressVillage} from './street-detail.js';
+import {attachAvatarDetails} from './avatar-detail.js';
 import {buildFrontiers} from './world-frontiers.js';
 import {createTravel,flightCeiling} from './world-travel.js';
 import {parkSongAt} from './park-music.js?v=park-audio';
@@ -39,6 +42,26 @@ const pmrem=new T.PMREMGenerator(renderer),roomEnvironment=new RoomEnvironment()
 const composer=new EffectComposer(renderer);composer.addPass(new RenderPass(scene,camera));const ao=new SSAOPass(scene,camera,innerWidth,innerHeight);ao.kernelRadius=12;ao.minDistance=.005;ao.maxDistance=.12;composer.addPass(ao);composer.addPass(new OutputPass());
 let graphicsPreset='balanced', movieRendering=false, lastMovieDraw=0;
 const sky=makeSky(scene);
+const proceduralBackground = scene.background;
+const indoorReflections = scene.environment;
+const outdoorSkies = new Map();
+const loadedSkies = new Set();
+const skyFiles={sunny:'./assets/village-day.hdr',golden:'./assets/village-golden.hdr'};
+function setPhotographicSky(moodName) {
+  const background=outdoorSkies.get(moodName);
+  sky.dome.visible=!background;
+  scene.background=background || proceduralBackground;
+  scene.backgroundIntensity=moodName==='golden' ? .72 : .86;
+  scene.environment=background || indoorReflections;
+  if (!skyFiles[moodName] || loadedSkies.has(moodName)) return;
+  loadedSkies.add(moodName);
+  new RGBELoader().load(skyFiles[moodName],map=>{
+    map.mapping=T.EquirectangularReflectionMapping;
+    outdoorSkies.set(moodName,map);
+    if (!activeRealm && worldMood.name===moodName) applyAtmosphere();
+  },undefined,()=>{});
+}
+
 
 
 let worldMood={name:'sunny',ambient:1.2};const fireflyPositions=new Float32Array(90);for(let i=0;i<30;i++){fireflyPositions[i*3]=-16+Math.sin(i*2.3)*5;fireflyPositions[i*3+1]=1+(i%6)*.3;fireflyPositions[i*3+2]=17+Math.cos(i*1.7)*5}const fireflyGeometry=new T.BufferGeometry();fireflyGeometry.setAttribute('position',new T.BufferAttribute(fireflyPositions,3));const fireflies=new T.Points(fireflyGeometry,new T.PointsMaterial({color:0xeaff8d,size:.09,transparent:true,opacity:.9,blending:T.AdditiveBlending,depthWrite:false}));scene.add(fireflies);fireflies.visible=false;
@@ -47,11 +70,26 @@ const weather = {
   golden:{top:'#7888bd',horizon:'#eec19b',cloud:'#ffe1c4',shade:'#9495aa',glow:.45,sun:0xffb66e,power:2.8,ambient:1.1,position:[-45,20,15]},
   evening:{top:'#172d54',horizon:'#657b9a',cloud:'#9fa9c6',shade:'#526987',glow:.10,sun:0xaccaf5,power:.6,ambient:.75,position:[-35,29,15]}
 };
+let activeRealm=null;
+const realmWeather={
+  Hell:{top:'#100d19',horizon:'#35171d',cloud:'#67313a',shade:'#120d18',glow:.17,sun:0xff6038,power:1.35,ambient:.68,position:[-32,26,-5],fog:[10,68],ground:0x432037,fill:0xff9875,reflection:.07},
+  Heaven:{top:'#9caee0',horizon:'#f5e8f3',cloud:'#fffbf5',shade:'#a9a6da',glow:.50,sun:0xffe4c1,power:2.2,ambient:1.42,position:[-24,38,-8],fog:[12,76],ground:0xb9b7dc,fill:0xf2f4ff,reflection:.41}
+};
+sun.target.position.set(0,0,0);
+scene.add(sun.target);
+
 export function setMood(id) {
-  const mood=weather[id];
-  if (!mood) return;
-  worldMood={name:id,ambient:mood.ambient};
-  document.body.classList.toggle('evening-world',id==='evening');
+  if (!Object.hasOwn(weather,id)) return;
+  worldMood.name=id;
+  applyAtmosphere();
+}
+
+function applyAtmosphere() {
+  const mood=realmWeather[activeRealm] || weather[worldMood.name];
+  const center=activeRealm ? frontiers.realmBounds(activeRealm) : null;
+  worldMood.ambient=mood.ambient;
+  document.body.classList.toggle('evening-world',worldMood.name==='evening' && !activeRealm);
+  document.body.dataset.realm=activeRealm || '';
   sky.zenith.value.set(mood.top);
   sky.horizon.value.set(mood.horizon);
   sky.cloud.value.set(mood.cloud);
@@ -59,14 +97,24 @@ export function setMood(id) {
   sky.sunlight.value.setHex(mood.sun);
   sky.glow.value=mood.glow;
   scene.fog.color.set(mood.horizon);
-  scene.background.set(mood.horizon);
+  [scene.fog.near,scene.fog.far]=mood.fog || [42,135];
+  proceduralBackground.set(mood.horizon);
+  setPhotographicSky(activeRealm ? null : worldMood.name);
+  hemisphere.color.setHex(mood.fill ?? 0xc9dbef);
+  hemisphere.groundColor.setHex(mood.ground ?? 0x807a58);
+  scene.environmentIntensity=mood.reflection ?? .45;
   sun.color.setHex(mood.sun);
   sun.intensity=mood.power;
   sun.position.fromArray(mood.position);
   sky.sunDirection.value.copy(sun.position).normalize();
-  fireflies.visible=id==='evening';
+  sun.target.position.set(center?(center.minX+center.maxX)/2:0,0,center?(center.minZ+center.maxZ)/2:0);
+  sun.position.add(sun.target.position);
+  sun.target.updateMatrixWorld();
+  fireflies.visible=worldMood.name==='evening' && !activeRealm;
+  architecture.visible=!activeRealm;
+  renderer.shadowMap.needsUpdate=true;
 }
-const mats=new Map(),colliders=[],cameraObjects=[],seats=[],roofs=[];let screen,screenLight;function material(c){if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c,roughness:.72}));return mats.get(c)}function mesh(geo,c,x,y,z,p=scene){const m=new T.Mesh(geo,typeof c==='number'?material(c):c);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}function box(w,h,d,c,x,y,z,p=scene,r=0){return mesh(r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d),c,x,y,z,p)}function sphere(r,c,x,y,z,p=scene){return mesh(new T.SphereGeometry(r,16,12),c,x,y,z,p)}function cyl(r,h,c,x,y,z,p=scene){return mesh(new T.CylinderGeometry(r,r,h,20),c,x,y,z,p)}function obstacle(w,h,d,c,x,y,z){const m=box(w,h,d,c,x,y,z);colliders.push({x,z,w,d});cameraObjects.push(m);return m}
+const mats=new Map(),colliders=[],cameraObjects=[],seats=[],roofs=[];let screen,screenLight;function material(c){if(!mats.has(c))mats.set(c,new T.MeshStandardMaterial({color:c,roughness:.72}));return mats.get(c)}function mesh(geo,c,x,y,z,p=scene){const m=new T.Mesh(geo,typeof c==='number'?material(c):c);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;p.add(m);return m}function box(w,h,d,c,x,y,z,p=scene,r=0){return mesh(r?new RoundedBoxGeometry(w,h,d,2,r):new T.BoxGeometry(w,h,d),c,x,y,z,p)}function sphere(r,c,x,y,z,p=scene){return mesh(new T.SphereGeometry(r,16,12),c,x,y,z,p)}function cyl(r,h,c,x,y,z,p=scene){return mesh(new T.CylinderGeometry(r,r,h,20),c,x,y,z,p)}function obstacle(w,h,d,c,x,y,z){const m=box(w,h,d,c,x,y,z);if (c?.userData?.stucco) tileBoxUV(m,w,h,d);colliders.push({x,z,w,d});cameraObjects.push(m);return m}
 function textTexture(title,sub=''){const c=document.createElement('canvas');c.width=1024;c.height=256;const ctx=c.getContext('2d');ctx.fillStyle='#203c35';ctx.fillRect(0,0,1024,256);ctx.fillStyle='#f4e4bd';ctx.textAlign='center';ctx.font='500 65px Georgia';ctx.fillText(title,512,125);ctx.font='18px sans-serif';ctx.fillText(sub,512,185);const texture=new T.CanvasTexture(c);texture.colorSpace=T.SRGBColorSpace;return texture}function sign(t,x,y,z,sub=''){return mesh(new T.PlaneGeometry(6,1.5),new T.MeshBasicMaterial({map:textTexture(t,sub)}),x,y,z)}
 function noise(base,lines=false){const c=document.createElement('canvas');c.width=c.height=256;const x=c.getContext('2d');x.fillStyle=base;x.fillRect(0,0,256,256);let n=11;for(let i=0;i<12000;i++){n=(n*16807)%2147483647;x.fillStyle=i%2?'#ffffff09':'#0000000c';x.fillRect(n%256,(n>>8)%256,lines?30:2,1)}if(lines){x.strokeStyle='#30271e55';for(let y=0;y<256;y+=32){x.beginPath();x.moveTo(0,y);x.lineTo(256,y);x.stroke()}}const t=new T.CanvasTexture(c);t.wrapS=t.wrapT=T.RepeatWrapping;t.colorSpace=T.SRGBColorSpace;return t}const wood=new T.MeshStandardMaterial({map:noise('#977553',true),roughness:.55}),grass=makeTerrainMaterial();box(160,.4,160,grass,0,-.25,0);const loader=new T.TextureLoader();
 function roadTexture(url,colorSpace) {
@@ -87,6 +135,16 @@ function roadSurface(width,length) {
 const asphalt = new T.MeshStandardMaterial({
   color:0x9ba4a1,map:roadDiffuse,normalMap:roadNormal,normalScale:new T.Vector2(.74,.74),roughness:.84
 });
+const plasterMap=roadTexture('./assets/stucco-diff.webp',T.SRGBColorSpace);
+const plasterNormal=roadTexture('./assets/stucco-normal.webp',T.NoColorSpace);
+function tileBoxUV(object,width,height,depth) {
+  const attributes=object.geometry.attributes;
+  for (let i=0;i<attributes.uv.count;i++) {
+    const spanX=Math.abs(attributes.normal.getX(i))>.5 ? depth : width;
+    const spanY=Math.abs(attributes.normal.getY(i))>.5 ? depth : height;
+    attributes.uv.setXY(i,attributes.uv.getX(i)*spanX/1.5,attributes.uv.getY(i)*spanY/1.5);
+  }
+}
 const street = roadSurface(7,110);
 for (const x of [-30,0,30]) {
   const segment=mesh(street,asphalt,x,.021,0);
@@ -118,7 +176,10 @@ for(const [x,z,scale] of [[-24,-14,1.14],[-8,-15,.9],[24,-16,1.04],[-24,19,1.18]
 }
 for(const[x,z]of hills){for(let layer=0;layer<3;layer++){const size=12-layer*3;box(size,1.1,size,grass,x,layer*1.05+.35,z)}colliders.push({x,z,w:12,d:12})}
 function chair(id,x,z,r=0,c=0x8b7561){const g=new T.Group();g.position.set(x,0,z);g.rotation.y=r;scene.add(g);box(.72,.16,.72,c,0,.55,0,g,.07);box(.72,.7,.15,c,0,.98,-.29,g,.06);for(let a of [-.27,.27])for(let b of [-.27,.27])cyl(.035,.5,0x39443e,a,.25,b,g);seats.push({id:seats.length,venue:id,x,z,r,exit:{x:x+Math.sin(r)*.9,z:z+Math.cos(r)*.9}})}function lamp(x,z){cyl(.045,4.5,0x394740,x,2.2,z);cyl(.3,.12,0x2b3b35,x,4.45,z);sphere(.17,new T.MeshStandardMaterial({color:0xffe4b1,emissive:0xffcc7b,emissiveIntensity:2}),x,4.3,z)}for(let z=-45;z<=45;z+=12)for(let x of [-5,5])lamp(x,z);
-for(const[id,v]of Object.entries(destinations)){const{x,z,color}=v;box(13,.15,13,id==='park'?grass:stone,x,.02,z);if(id==='park'){box(2.9,.018,13,stone,x,.102,z);box(6.5,.018,1.8,stone,x,.104,z);for(let a of [-4.5,4.5])for(let b of [-4.5,4.5])tree(x+a,z+b);for(let i=0;i<4;i++)chair(id,x-2+i*1.2,z+.6,Math.PI,0x8e795b);sign(v.name,x-3.56,2.45,z+4.8,'THE WILLOW TRIO').scale.set(.65,.67,1);continue}obstacle(12,4.8,.35,color,x,2.4,z-5.7);obstacle(.35,4.8,11.4,color,x-6,2.4,z);obstacle(.35,4.8,11.4,color,x+6,2.4,z);for(let s of [-1,1]){obstacle(4.7,1,.3,color,x+s*3.65,.5,z+5.7);obstacle(4.7,.6,.3,color,x+s*3.65,4.5,z+5.7);box(4.7,3.2,.08,new T.MeshPhysicalMaterial({color:0xbdd2ce,transparent:true,opacity:.2,roughness:.1,metalness:.15,side:T.DoubleSide}),x+s*3.65,2.6,z+5.7);for(let k of [-2.2,0,2.2])box(.06,3.3,.12,0x38483e,x+s*3.65+k,2.6,z+5.7)}for(const trimSide of [-1,1])box(4.7,.15,.45,0xe0d3ba,x+trimSide*3.65,1.02,z+5.8);box(12.2,.15,.45,0xe0d3ba,x,4.15,z+5.8);box(2.5,.2,.4,0x354d41,x,4.2,z+5.7);for(let a of [-1.25,1.25])box(.13,4.2,.4,wood,x+a,2.1,z+5.7);sign(v.name,x,5.8,z+5.95,id==='cinema'?'A SCREEN. YOUR PEOPLE. YOUR EVENING.':'MAKE YOURSELF AT HOME');roofs.push({mesh:box(12.5,.3,12,0x396b65,x,4.95,z),v});box(11.5,.1,11,id==='cinema'?0x35313c:wood,x,.13,z);
+for(const[id,v]of Object.entries(destinations)){const{x,z}=v;
+const color=new T.MeshStandardMaterial({color:v.color,map:plasterMap,normalMap:plasterNormal,normalScale:new T.Vector2(.65,.65),roughness:.87,envMapIntensity:.35});
+color.userData.stucco=true;
+box(13,.15,13,id==='park'?grass:stone,x,.02,z);if(id==='park'){box(2.9,.018,13,stone,x,.102,z);box(6.5,.018,1.8,stone,x,.104,z);for(let a of [-4.5,4.5])for(let b of [-4.5,4.5])tree(x+a,z+b);for(let i=0;i<4;i++)chair(id,x-2+i*1.2,z+.6,Math.PI,0x8e795b);sign(v.name,x-3.56,2.45,z+4.8,'THE WILLOW TRIO').scale.set(.65,.67,1);continue}obstacle(12,4.8,.35,color,x,2.4,z-5.7);obstacle(.35,4.8,11.4,color,x-6,2.4,z);obstacle(.35,4.8,11.4,color,x+6,2.4,z);for(let s of [-1,1]){obstacle(4.7,1,.3,color,x+s*3.65,.5,z+5.7);obstacle(4.7,.6,.3,color,x+s*3.65,4.5,z+5.7);box(4.7,3.2,.08,new T.MeshPhysicalMaterial({color:0xbdd2ce,transparent:true,opacity:.2,roughness:.1,metalness:.15,side:T.DoubleSide}),x+s*3.65,2.6,z+5.7);for(let k of [-2.2,0,2.2])box(.06,3.3,.12,0x38483e,x+s*3.65+k,2.6,z+5.7)}for(const trimSide of [-1,1])box(4.7,.15,.45,0xe0d3ba,x+trimSide*3.65,1.02,z+5.8);box(12.2,.15,.45,0xe0d3ba,x,4.15,z+5.8);box(2.5,.2,.4,0x354d41,x,4.2,z+5.7);for(let a of [-1.25,1.25])box(.13,4.2,.4,wood,x+a,2.1,z+5.7);sign(v.name,x,5.8,z+5.95,id==='cinema'?'A SCREEN. YOUR PEOPLE. YOUR EVENING.':'MAKE YOURSELF AT HOME');roofs.push({mesh:box(12.5,.3,12,0x396b65,x,4.95,z),v});box(11.5,.1,11,id==='cinema'?0x35313c:wood,x,.13,z);
  if(id==='cinema'){box(10,4,.25,0x121b23,x,2.7,z-5.35);screen=mesh(new T.PlaneGeometry(9.6,5.4),new T.MeshBasicMaterial({map:textTexture('Moonlight Cinema','CHOOSE A FILM · PRESS F AT YOUR SEAT')}),x,2.7,z-5.18);screen.scale.y=.65;for(let row=0;row<3;row++)for(let side of [-1,1])for(let col=0;col<2;col++)chair(id,x+side*(1.5+col*1.15),z-1+row*1.8,Math.PI,0x673e49);for(let side of [-1,1]){box(.2,3.5,10,0x382a36,x+side*5.75,2,z);for(let k=0;k<5;k++)box(.06,.04,.6,new T.MeshStandardMaterial({color:0xe2ba71,emissive:0xe2ba71,emissiveIntensity:2}),x+side*5.5,.2,z-3+k*1.7)}screenLight=new T.PointLight(0xa7cde4,0,14,1.5);screenLight.position.set(x,3,z-3);scene.add(screenLight)}else{obstacle(7,1.1,1.1,wood,x,.7,z-4.5);box(7.2,.15,1.3,0xddd7c7,x,1.3,z-4.5);for(let i=-2;i<=2;i++){cyl(.12,.25,0xe9e3d4,x+i,1.5,z-4.5);box(.5,.08,.4,wood,x+i,2.5,z-5.35)}for(let a of [-3,3]){const table=cyl(.95,.12,wood,x+a,1.05,z);cyl(.09,.9,0x37443d,x+a,.5,z);colliders.push({x:x+a,z,w:1.9,d:1.9});cameraObjects.push(table);chair(id,x+a,z+1.4,Math.PI);chair(id,x+a,z-1.4,0);if(a!==3||id!=='games'){cyl(.1,.15,0xf3e8d0,x+a,1.2,z);sphere(.18,0x6c8a59,x+a+.35,1.43,z)}}decorateVenue(id,x,z);for(let a of [-3,3]){cyl(.025,1.2,0x343c33,x+a,4.3,z);mesh(new T.ConeGeometry(.45,.3,24,1,true),new T.MeshStandardMaterial({color:0xb68c52,side:T.DoubleSide}),x+a,3.65,z);sphere(.12,new T.MeshStandardMaterial({color:0xffe1a5,emissive:0xffc77a,emissiveIntensity:1.5}),x+a,3.6,z)}}const interiorLight=new T.PointLight(id==='cinema'?0xa5b5d7:0xffddb0,id==='cinema'?3:10,13,1.5);interiorLight.position.set(x,3.8,z);scene.add(interiorLight);lamp(x-6.5,z+6);lamp(x+6.5,z+6)}
 
 
@@ -231,6 +292,7 @@ function avatar(color,{backpack=true,apron}={}) {
  }
  root.userData={rig:g,head:headRig,limbs,eyes,mouth,smile,cloth,skin,hairMaterial,hairGroups,
   appearance:{outfit:'coral',skin:'warm',hair:'swept'},waveUntil:0,stride:0,idleOffset:Math.random()*6};
+ attachAvatarDetails({box,sphere,mesh},root,{backpack,apron});
  return root;
 }
 export const me=avatar(0xe76f63),friend=avatar(0x329c9b);me.position.set(-16,0,6.5);me.rotation.y=Math.PI;friend.visible=false;
@@ -244,10 +306,16 @@ const paceKeys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrow
 const groundedGravity=17.5;
 let remote=null, seatId=null, host=true, goal=null, last=0, netTime=0;
 let yaw=0, pitch=.26, distance=6.5, dragging=false, immersive=false, snapCamera=false;
-let jumpHeight=0, jumpSpeed=0, landing=0, pace=0;
+let jumpHeight=0, jumpSpeed=0, landing=0, pace=0, landedForAudio=false;
 
 const venueObjects={scene,box,cyl,sphere,mesh,sign,avatar,obstacle};
+const architecture=dressVillage({scene,box,cyl},roofs);
 const frontiers=buildFrontiers(venueObjects);
+const villageBounds={minX:-60,maxX:60,minZ:-60,maxZ:60};
+const realmAt=(x,z)=>{
+  const area=frontiers.areaAt(x,z);
+  return area==='Hell' || area==='Heaven' ? area : null;
+};
 const landmarks=Object.fromEntries([
   ...frontiers.portals.filter(portal=>!portal.return).map((portal,index)=>['gateway-'+index,{...portal,label:portal.name+' portal',offset:0}]),
   ['jetpack',{...frontiers.jetpack,name:'Sunset River',label:'Sunset River jetpack',offset:0}],
@@ -256,7 +324,15 @@ const landmarks=Object.fromEntries([
 const waypoints={...destinations,...landmarks};
 for (const [id,place] of Object.entries(landmarks)) $('#destination').append(new Option(place.label,id));
 const travel=createTravel({scene,me,keys,frontiers,blocked,
-  land(position){ resetMotion(); me.position.set(position.x,0,position.z); },
+  land(position){
+    resetMotion();
+    me.position.set(position.x,0,position.z);
+    const realm=realmAt(position.x,position.z);
+    if (realm!==activeRealm) {
+      activeRealm=realm;
+      applyAtmosphere();
+    }
+  },
   look(angle){ me.rotation.y=angle; yaw=angle+Math.PI; pitch=.26; distance=travel.driving?8:6.5; snapCamera=true; },
   portalEffect(){
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
@@ -325,8 +401,10 @@ export function disconnect(id) {
 }
 
 export function remoteMove(data,id='friend') {
-  if (!data || ![data.x,data.z,data.r].every(Number.isFinite) || Math.abs(data.x)>75 || Math.abs(data.z)>75) return;
-  const car=travel.validCar(data.car) ? data.car : null;
+  if (!data || ![data.x,data.z,data.r].every(Number.isFinite)) return;
+  const realm=realmAt(data.x,data.z);
+  if (!realm && (Math.abs(data.x)>61 || Math.abs(data.z)>61)) return;
+  const car=!realm && travel.validCar(data.car) ? data.car : null;
   const jetpack=data.jetpack===true && !car;
   const seat=!car && Number.isInteger(data.seat) && seats[data.seat] ? data.seat : null;
   const y=!car && seat===null && Number.isFinite(data.y) ? T.MathUtils.clamp(data.y,0,jetpack?flightCeiling:1.25) : 0;
@@ -341,7 +419,10 @@ export function remoteMove(data,id='friend') {
     remotes.set(id,person);
   }
   const pace=Number.isFinite(data.pace) ? T.MathUtils.clamp(data.pace,0,car?20:jetpack?13:6.4) : null;
-  person.state={...data,seat,y,pace,car,jetpack};
+  if (person.state?.realm!==realm || Math.hypot(person.avatar.position.x-data.x,person.avatar.position.z-data.z)>38) {
+    person.avatar.position.set(data.x,y,data.z);
+  }
+  person.state={...data,seat,y,pace,car,jetpack,realm};
   customize(data.appearance,person.avatar);
   remote=remotes.values().next().value?.state||null;
 }
@@ -376,6 +457,7 @@ export function seatRequest(id,who='local') {
 
 function resetMotion() {
   jumpHeight=jumpSpeed=landing=pace=0;
+  landedForAudio=false;
   velocity.set(0,0,0);
   keys.clear();
 }
@@ -595,7 +677,52 @@ function blocked(x,z) {
 }
 
 const map=$('#map'), ctx=map.getContext('2d');
+function realmReturnGate() {
+  return frontiers.portals.find(gate=>gate.return && realmAt(gate.x,gate.z)===activeRealm);
+}
+function mapRealm(bounds) {
+  const paint=activeRealm==='Hell' ?
+    {floor:'#38212b',frame:'#824332',text:'#ffe0be',trail:'#ffa27c'} :
+    {floor:'#dcdcf0',frame:'#a9abcc',text:'#393557',trail:'#997f46'};
+  const u=x=>12+196*(x-bounds.minX)/(bounds.maxX-bounds.minX);
+  const v=z=>29+179*(z-bounds.minZ)/(bounds.maxZ-bounds.minZ);
+  ctx.fillStyle=paint.floor;
+  ctx.fillRect(0,0,220,220);
+  ctx.strokeStyle=paint.frame;
+  ctx.strokeRect(10,26,200,185);
+  ctx.font='bold 11px sans-serif';
+  ctx.textAlign='center';
+  ctx.fillStyle=paint.text;
+  ctx.fillText(activeRealm,110,18);
+  const gate=realmReturnGate();
+  if (gate) {
+    ctx.strokeStyle=paint.trail;
+    ctx.setLineDash([3,4]);
+    ctx.beginPath();
+    ctx.moveTo(u(me.position.x),v(me.position.z));
+    ctx.lineTo(u(gate.x),v(gate.z));
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle=paint.trail;
+    ctx.fillRect(u(gate.x)-4,v(gate.z)-4,8,8);
+    ctx.font='9px sans-serif';
+    ctx.fillStyle=paint.text;
+    ctx.fillText('Village gate',T.MathUtils.clamp(u(gate.x),38,182),v(gate.z)-9);
+  }
+  const actors=[{x:me.position.x,z:me.position.z,local:true},
+    ...[...remotes.values()].map(person=>person.state).filter(state=>state.realm===activeRealm)];
+  for (const actor of actors) {
+    ctx.fillStyle=actor.local ? paint.text : '#5f9fa8';
+    ctx.beginPath();
+    ctx.arc(u(actor.x),v(actor.z),4,0,Math.PI*2);
+    ctx.fill();
+  }
+}
 function minimap() {
+  if (activeRealm) {
+    mapRealm(frontiers.realmBounds(activeRealm));
+    return;
+  }
   const p=n=>110+n*1.8;
   ctx.fillStyle='#afbd9c';
   ctx.fillRect(0,0,220,220);
@@ -635,7 +762,7 @@ function minimap() {
     ctx.fillStyle='#233b31';
     ctx.fillText(place.name,T.MathUtils.clamp(x,24,196),T.MathUtils.clamp(z+(place.z>45?-9:12),10,212));
   }
-  for (const [actor,color] of [[me,'#fff4cc'],...[...remotes.values()].map(person=>[person.avatar,'#7faecb'])]) {
+  for (const [actor,color] of [[me,'#fff4cc'],...[...remotes.values()].filter(person=>!person.state.realm).map(person=>[person.avatar,'#7faecb'])]) {
     ctx.fillStyle=color;
     ctx.beginPath();
     ctx.arc(p(actor.position.x),p(actor.position.z),4,0,7);
@@ -643,6 +770,11 @@ function minimap() {
   }
 }
 map.onclick=event=>{
+  if (activeRealm) {
+    const gate=realmReturnGate();
+    if (gate) emit('notice','Follow the dotted line to the Village gate.');
+    return;
+  }
   const rect=map.getBoundingClientRect();
   const x=((event.clientX-rect.left)/rect.width*220-110)/1.8;
   const z=((event.clientY-rect.top)/rect.height*220-110)/1.8;
@@ -653,7 +785,7 @@ map.onclick=event=>{
 
 function updatePlayer(dt,time) {
   const seated=seatId!==null;
-  const oldX=me.position.x, oldZ=me.position.z;
+  const oldX=me.position.x, oldZ=me.position.z, oldY=jumpHeight;
   const meal=me.userData.meal;
   if (travel.driving) {
     pace=Math.round(travel.drive(dt)*10)/10;
@@ -667,8 +799,9 @@ function updatePlayer(dt,time) {
     const runSpeed=travel.jetpack && jumpHeight>.3 ? 11 : keys.has('shift') ? 6.2 : 3.3;
     velocity.lerp(direction.multiplyScalar(runSpeed),1-Math.exp(-dt*(jumpHeight>0?4:11)));
     if (!direction.lengthSq() && velocity.lengthSq()<.0025) velocity.set(0,0,0);
-    const x=T.MathUtils.clamp(oldX+velocity.x*dt,-60,60);
-    const z=T.MathUtils.clamp(oldZ+velocity.z*dt,-60,60);
+    const bounds=frontiers.realmBounds(activeRealm) || villageBounds;
+    const x=T.MathUtils.clamp(oldX+velocity.x*dt,bounds.minX+.1,bounds.maxX-.1);
+    const z=T.MathUtils.clamp(oldZ+velocity.z*dt,bounds.minZ+.1,bounds.maxZ-.1);
     if (jumpHeight>7 || !blocked(x,oldZ)) me.position.x=x;
     else velocity.x=0;
     if (jumpHeight>7 || !blocked(me.position.x,z)) me.position.z=z;
@@ -687,6 +820,7 @@ function updatePlayer(dt,time) {
       landing=1;
     }
   }
+  if (oldY>0 && jumpHeight===0 && !travel.driving && !seated) landedForAudio=true;
   landing=Math.max(0,landing-dt*4.5);
   me.position.y=jumpHeight;
   const speed=dt>0?Math.hypot(me.position.x-oldX,me.position.z-oldZ)/dt:0;
@@ -741,7 +875,7 @@ function updateSpeech(time) {
   for (const [id,actor] of [['speech',me],...[...remotes].map(([id,person])=>['friend-speech-'+id,person.avatar])]) {
     const bubble=$('#'+id);
     if (!bubble) continue;
-    if (Number(bubble.dataset.until)<time) {
+    if (Number(bubble.dataset.until)<time || Math.hypot(actor.position.x-me.position.x,actor.position.z-me.position.z)>34) {
       bubble.style.display='none';
       continue;
     }
@@ -767,8 +901,13 @@ function frame(time) {
   last=time;
   const seconds=time/1000;
   sky.cloudOffset.value=time*.000019;
-  frontiers.update(seconds,me.position.x,me.position.z);
   updatePlayer(dt,seconds);
+  const realm=realmAt(me.position.x,me.position.z);
+  if (realm!==activeRealm) {
+    activeRealm=realm;
+    applyAtmosphere();
+  }
+  frontiers.update(seconds,me.position.x,me.position.z);
   for (const room of diningServices) room.update(dt,seconds);
   const park=destinations.park;
   if (Math.hypot(me.position.x-park.x,me.position.z-park.z)<45) {
@@ -791,9 +930,10 @@ function frame(time) {
     cinemaMax.textContent=immersive?'↙ Back to seats':'⤢ Expand screen';
     cinemaMax.setAttribute('aria-pressed',String(immersive));
   }
-  const nextFov=immersive?Math.max(55,2*Math.atan((9.6*screen.scale.x)/(2*8.5*.84*camera.aspect))*180/Math.PI):55;
-  if (camera.fov!==nextFov) {
-    camera.fov=nextFov;
+  const motionFov=55+Math.max(0,Math.min(7,(pace-3.4)*(travel.driving?.42:1.4)));
+  const nextFov=immersive?Math.max(55,2*Math.atan((9.6*screen.scale.x)/(2*8.5*.84*camera.aspect))*180/Math.PI):motionFov;
+  if (Math.abs(camera.fov-nextFov)>.025) {
+    camera.fov=immersive ? nextFov : T.MathUtils.lerp(camera.fov,nextFov,1-Math.exp(-dt*5));
     camera.updateProjectionMatrix();
   }
   hemisphere.intensity=cinema?.25:worldMood.ambient;
@@ -809,7 +949,7 @@ function frame(time) {
     $('#sit').textContent=seatId!==null?'E · Stand':'E · Take a seat';
     const action=seatId===null && travel.action();
     travelAction.hidden=!action;
-    $('#sit').hidden=!!action;
+    $('#sit').hidden=!!action || !!activeRealm;
     if (action) travelAction.textContent='E · '+action.label;
     descendControl.hidden=!travel.jetpack || travel.driving;
     const flightLabel=travel.driving ? 'Brake' : travel.jetpack ? 'Rise' : '↑ Jump';
@@ -820,6 +960,10 @@ function frame(time) {
       hint=target.name+' · '+Math.round(Math.hypot(target.x-me.position.x,target.z+(target.offset ?? 5.6)-me.position.z))+' m';
     } else if (venue) {
       hint=venue==='park'?'F · Park music':venue==='games'?'F · Play three in a row':'E · Sit / stand · F · Venue menu';
+    }
+    if (activeRealm) {
+      const gate=realmReturnGate();
+      if (gate) hint='Village gate · '+Math.round(Math.hypot(gate.x-me.position.x,gate.z-me.position.z))+' m';
     }
     if (travel.driving) hint=Math.round(Math.abs(travel.speed)*3.6)+' km/h · WASD to drive · Space to brake · E to exit';
     else if (action) hint='E · '+action.label;
@@ -845,7 +989,7 @@ window.somewhereDiagnostics=()=>({
   peers:[...remotes].map(([id,person])=>({id,...person.state,meal:person.avatar.userData.meal?.style || null})),
   cinemaExpanded:immersive, goal, cafe:diningRooms.cafe.getState(),restaurant:diningRooms.restaurant.getState(),
   board:boardPieces.map(({cross,ring})=>cross.visible?'X':ring.visible?'O':null),seatCount:seats.length, venue:currentVenue(),
-  travel:{cars:travel.parked(),jetpack:frontiers.jetpack,portals:frontiers.portals.map(({name,x,z,target,return:back})=>({name,x,z,target,return:back}))},
+  realm:activeRealm, travel:{cars:travel.parked(),jetpack:frontiers.jetpack,portals:frontiers.portals.map(({name,x,z,target,return:back})=>({name,x,z,target,return:back}))},
   seats:seats.map(seat=>({...seat})), blocked:blocked(me.position.x,me.position.z),
   screenVideo:screen.material.map?.isVideoTexture===true, movieRendering, drawCalls:renderer.info.render.calls
 });
@@ -861,6 +1005,20 @@ export function resetSession() {
   me.rotation.y=Math.PI;
   if (immersive) watch(false);
   reset();
+}
+
+export function movementAudio() {
+  const {x,z}=me.position;
+  const venue=currentVenue();
+  const area=frontiers.areaAt(x,z);
+  const paved=(Math.abs(z)<55 && [-30,0,30].some(center=>Math.abs(x-center)<4.5)) ||
+    (Math.abs(x)<37 && [-24,3,30].some(center=>Math.abs(z-center)<4.5));
+  const indoors=venue && venue!=='park';
+  const surface=activeRealm==='Hell'?'volcanic':activeRealm==='Heaven'?'stone':
+    area==='Sea Beach'?'sand':indoors?'wood':paved?'asphalt':'grass';
+  const landed=landedForAudio;
+  landedForAudio=false;
+  return {outdoors:!indoors,realm:activeRealm,surface,landed,walking:!travel.driving && seatId===null && jumpHeight<=0 && pace>.32,running:pace>4.1};
 }
 
 export function mediaVenue() {

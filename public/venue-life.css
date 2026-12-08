@@ -170,3 +170,5 @@
   text-align: center;
   pointer-events: none;
 }
+
+[data-realm="Hell"] :is(.worldtitle h1,.worldtitle p,.worldtitle span,.gamebrand,.gamebrand span) { color: #ffe5d4; text-shadow: 0 1px 12px #12090a; }

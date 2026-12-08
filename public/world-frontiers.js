@@ -1,13 +1,20 @@
 import * as T from 'three';
 
 const fullTurn = Math.PI*2;
+const hellOffset = 240;
+const heavenOffset = -240;
+const realmLimits = Object.freeze({
+  Hell:Object.freeze({minX:254,maxX:330,minZ:-83,maxZ:-20}),
+  Heaven:Object.freeze({minX:-330,maxX:-254,minZ:-83,maxZ:-20})
+});
+const realmEntries = Object.entries(realmLimits);
 const fixedGateInfo = [
   {name:'Sea Beach', x:-4, z:53, facing:Math.PI, tint:0x59fbdf,
     target:{x:44,z:52,yaw:Math.PI*.5}, back:{x:38,z:56,facing:Math.PI*.5}},
   {name:'Hell', x:52, z:0, facing:-Math.PI*.5, tint:0xff754e,
-    target:{x:52,z:-44,yaw:Math.PI}, back:{x:44,z:-40,facing:Math.PI}},
+    target:{x:52+hellOffset,z:-44,yaw:Math.PI}, back:{x:44+hellOffset,z:-40,facing:Math.PI*.65}},
   {name:'Heaven', x:-51, z:-4, facing:Math.PI*.5, tint:0xffe7ac,
-    target:{x:-48,z:-49,yaw:Math.PI}, back:{x:-43,z:-45,facing:0}}
+    target:{x:-48+heavenOffset,z:-49,yaw:Math.PI}, back:{x:-43+heavenOffset,z:-45,facing:-Math.PI*.65}}
 ];
 
 function randomSequence(seed) {
@@ -66,11 +73,68 @@ function flatSurface(parent,points,material,y) {
   return floor;
 }
 
+function contains(points,x,z) {
+  let inside = false;
+  for (let i=0,j=points.length-1;i<points.length;j=i++) {
+    const [ax,az]=points[i], [bx,bz]=points[j];
+    if ((az>z)!==(bz>z) && x<(bx-ax)*(z-az)/(bz-az)+ax) inside=!inside;
+  }
+  return inside;
+}
+
+function plotPath(parent,points,width,material,y=.073) {
+  const curve = new T.CatmullRomCurve3(points.map(([x,z])=>new T.Vector3(x,0,z)));
+  const spans = curve.getSpacedPoints(24);
+  const left = [], right = [];
+  for (const [i,center] of spans.entries()) {
+    const tangent = curve.getTangentAt(i/(spans.length-1));
+    left.push([center.x+tangent.z*width*.5,center.z-tangent.x*width*.5]);
+    right.unshift([center.x-tangent.z*width*.5,center.z+tangent.x*width*.5]);
+  }
+  return flatSurface(parent,left.concat(right),material,y);
+}
+
+function particles(parent,{count,seed,span,width,depth,color,size,opacity}) {
+  const random = randomSequence(seed);
+  const positions = new Float32Array(count*3);
+  const origin = new Float32Array(count);
+  for(let index=0;index<count;index++) {
+    positions[index*3]=(random()-.5)*width;
+    origin[index]=random()*span;
+    positions[index*3+1]=origin[index];
+    positions[index*3+2]=(random()-.5)*depth;
+  }
+  const geometry = new T.BufferGeometry();
+  geometry.setAttribute('position',new T.BufferAttribute(positions,3).setUsage(T.DynamicDrawUsage));
+  const canvas = document.createElement('canvas');
+  canvas.width=canvas.height=32;
+  const context = canvas.getContext('2d');
+  const falloff=context.createRadialGradient(16,16,0,16,16,15);
+  falloff.addColorStop(0,'#fff');
+  falloff.addColorStop(.3,'#ffffff96');
+  falloff.addColorStop(1,'#ffffff00');
+  context.fillStyle=falloff;
+  context.fillRect(0,0,32,32);
+  const material=new T.PointsMaterial({map:new T.CanvasTexture(canvas),color,size,opacity,transparent:true,
+    depthWrite:false,blending:T.AdditiveBlending});
+  const cloud=new T.Points(geometry,material);
+  cloud.frustumCulled=false;
+  parent.add(cloud);
+  return {
+    cloud,
+    update(time){
+      for (let index=0;index<count;index++) positions[index*3+1]=(origin[index]+time*.65)%span;
+      geometry.attributes.position.needsUpdate=true;
+      cloud.rotation.y=Math.sin(time*.15)*.12;
+    }
+  };
+}
+
 function liquidMaterial(kind) {
   const palette = {
     sea:{base:0x0079a9,light:0x4dded0,bright:0xdffbff},
     river:{base:0x173e58,light:0x4496a3,bright:0xffb66b},
-    lava:{base:0x6a1108,light:0xef4407,bright:0xffb127}
+    lava:{base:0x34100d,light:0xe34a19,bright:0xffb84a}
   }[kind];
   return new T.ShaderMaterial({
     uniforms:T.UniformsUtils.merge([T.UniformsLib.fog,{
@@ -110,8 +174,10 @@ function liquidMaterial(kind) {
       'float streak=exp(-abs(p.y-12.0+roll*1.6)*.45);',
       'color=mix(color,bright,streak*smoothstep(.05,.76,ripple)*.64);',
       '}else{',
-      'float veins=1.0-smoothstep(.05,.30,abs(roll+.25*flecks));',
-      'color=mix(color,bright,veins*.68);',
+      'float veins=1.0-smoothstep(.035,.21,abs(roll+.26*flecks));',
+      'float crust=.5+.5*sin(p.x*8.8+p.y*5.3+2.8*roll)*sin(p.y*9.1-p.x*4.4);',
+      'vec3 molten=mix(light,bright,smoothstep(.20,.85,veins)*(.72+.28*crust));',
+      'color=mix(base*(.72+.35*crust),molten,.12+.83*veins);',
       '}',
       'gl_FragColor=vec4(color,1.0);',
       '#include <tonemapping_fragment>',
@@ -181,7 +247,7 @@ function makeGate(parts,gate) {
   label.scale.set(.76,.72,1);
   label.material.side = T.DoubleSide;
   label.castShadow = false;
-  return {film,glow};
+  return {film,glow,group};
 }
 
 function spread(parent,geometry,material,items) {
@@ -278,26 +344,68 @@ function beach(scene,parts) {
   return sea;
 }
 
+const lavaBasins = [
+  [[49,-56],[57,-52],[63,-52],[77,-37],[99,-42],[109,-77],[82,-100],[53,-79]],
+  [[11,-29],[22,-31],[24,-36],[35,-40],[38,-48],[35,-53],[36,-59],[26,-68],[21,-87],[5,-83],[-7,-67],[-6,-36]]
+];
+
 function volcanic(scene,parts) {
   const {box,cyl}=parts;
-  const land = localGroup(scene,0,0,0);
+  const land = localGroup(scene,hellOffset,0,0);
   const basalt = new T.MeshStandardMaterial({map:grain('#463837','#886353','#201e28',905),roughness:.96});
-  flatSurface(land,[[39,-34],[71,-30],[79,-44],[75,-73],[47,-72],[34,-58]],basalt,.062);
+  basalt.map.repeat.set(2.4,2.4);
+  const loader = new T.TextureLoader();
+  for (const [file,slot] of [['basalt-diff','map'],['basalt-normal','normalMap']]) {
+    loader.load('./assets/'+file+'.webp',texture=>{
+      if (slot==='map') {
+        texture.colorSpace = T.SRGBColorSpace;
+        basalt.map.dispose();
+      }
+      texture.wrapS=texture.wrapT=T.RepeatWrapping;
+      texture.anisotropy=4;
+      texture.repeat.set(1.8,1.8);
+      basalt[slot]=texture;
+      basalt.needsUpdate=true;
+    },undefined,()=>{});
+  }
+  basalt.normalScale.set(.57,.57);
+  const scoria = new T.MeshStandardMaterial({map:grain('#292228','#685149','#1f1316',652),roughness:.97});
+  flatSurface(land,[[-71,54],[180,54],[180,-167],[-71,-167]],basalt,.062);
+  plotPath(land,[[44,-40],[45,-43],[50,-45],[50,-49],[47,-57],[45,-68],[42,-78]],4.5,scoria);
+  plotPath(land,[[50,-47],[59,-44],[69,-41],[81,-34],[89,-29]],3.8,scoria,.076);
   const lava = liquidMaterial('lava');
-  flatSurface(land,[[49,-53],[55,-51],[63,-52],[71,-44],[75,-48],[74,-68],[65,-73],[50,-68]],lava,.089);
+  for (const outline of lavaBasins) flatSurface(land,outline,lava,.089);
   const glow = new T.MeshStandardMaterial({color:0xda4e27,emissive:0x9b2a06,emissiveIntensity:.95});
-  rockField(land,44,663,(index,random)=>{
-    const wall = index<30;
-    const x=wall?(index%2?62:38)+random()*5:54+random()*15;
-    const z=wall?-38-random()*30:-58-random()*9;
-    const size=wall?.95+random()*2.1:.34+random()*.8;
+  rockField(land,116,663,(index,random)=>{
+    const wall = index<66;
+    const x=wall?(index%2?76:23)+random()*10:52+random()*28;
+    const z=wall?-32-random()*60:-58-random()*19;
+    const size=wall?.95+random()*3.1:.34+random()*1.8;
     return {x,y:size*.65,z,sx:size*.8,sy:size*(.85+random()),sz:size,color:random()>.5?0x443b43:0x60473e};
   }).castShadow = true;
-  const cliff = new T.MeshStandardMaterial({color:0x493a40,flatShading:true,roughness:1});
-  for (const [x,z,h] of [[59,-65,12],[63,-66,16],[66,-70,20],[71,-67,14],[74,-65,10],[44,-67,11]]) {
-    const pinnacle = instantMesh(land,new T.CylinderGeometry(.3,3.5,h,6),cliff,x,h*.40,z);
-    pinnacle.rotation.z = (x%4-2)*.16;
-    pinnacle.castShadow = true;
+  const rockMaterial = new T.MeshStandardMaterial({color:0xffffff,flatShading:true,roughness:1});
+  const random = randomSequence(20442);
+  const ridge = Array.from({length:94},(_,index)=>{
+    const angle=index/94*fullTurn;
+    const radius=44+random()*34;
+    const height=5+random()*29;
+    const side=2+random()*8;
+    return {x:51+Math.sin(angle)*radius,y:height*.43,z:-55+Math.cos(angle)*radius,
+      sx:side,sy:height,sz:side*.75,rz:(random()-.5)*.37,ry:random()*4,color:random()>.48?0x3a2a37:0x523441};
+  });
+  spread(land,new T.CylinderGeometry(.075,1,1,7,3),rockMaterial,ridge).castShadow=true;
+  rockField(land,47,77,(_,random)=>{
+    const angle=random()*fullTurn;
+    const radius=23+random()*12,size=1+random()*3.7;
+    return {x:50+Math.sin(angle)*radius,y:size*.46,z:-61+Math.cos(angle)*radius,
+      sx:size*.85,sy:size,sz:size*.71,color:random()>.48?0x38323c:0x5f4341};
+  }).castShadow=true;
+
+  for (const [x,z,size] of [[57,-76,1.5],[67,-73,1],[73,-63,.87],[40,-64,.76]]) {
+    const arch=instantMesh(land,new T.TorusGeometry(3.2,.68,6,12,Math.PI),scoria,x,2.13*size,z);
+    arch.scale.setScalar(size);
+    arch.rotation.y=Math.PI*.19;
+    arch.castShadow=true;
   }
   for (const side of [-1,1]) {
     for (let i=0;i<6;i++) {
@@ -306,21 +414,34 @@ function volcanic(scene,parts) {
       cyl(.135,.16,glow,x,.88,z,land);
     }
   }
-  box(5.7,.19,3.8,basalt,51.7,.093,-50.9,land,.12);
-  for (let i=0;i<8;i++) {
-    const angular = box(1.2,.045,.17,glow,47.2-i*.31,.108,-49.2-i*1.05,land);
-    angular.rotation.y = i*.7;
+  box(5.7,.19,3.8,scoria,50,.093,-50.7,land,.12);
+  for (let i=0;i<14;i++) {
+    const angular = box(1.2,.045,.17,glow,47.2-i*.24,.108,-49.2-i*1.08,land);
+    angular.rotation.y = i*.53;
     angular.castShadow = false;
   }
-  return lava;
+  const ash = particles(land,{count:155,seed:31,span:17,width:78,depth:67,color:0xff8f63,size:.16,opacity:.68});
+  ash.cloud.position.set(53,0,-51);
+  const sun = instantMesh(land,new T.SphereGeometry(3.8,24,16),
+    new T.MeshBasicMaterial({color:0xffaa79,fog:false,toneMapped:false}),41,25,-121);
+  sun.visible=false;
+  land.visible=false;
+  return {land,lava,ash,sun};
 }
 
 function sanctuary(scene,parts) {
   const {box,cyl,mesh}=parts;
-  const land = localGroup(scene,0,0,0);
+  const land = localGroup(scene,heavenOffset,0,0);
   const marble = new T.MeshStandardMaterial({map:grain('#e8dfce','#fff5dc','#b9b4c5',74),roughness:.72});
+  const mosaic = new T.MeshStandardMaterial({map:grain('#acc5ba','#d5e2c7','#708b9f',670),roughness:.86});
+  mosaic.map.repeat.set(2.4,2.4);
   const trim = new T.MeshStandardMaterial({color:0xb99751,metalness:.55,roughness:.32});
+  const cloudBase = new T.MeshStandardMaterial({color:0xe5e5ee,roughness:1});
+  flatSurface(land,[[-163,51],[52,51],[52,-158],[-163,-158]],cloudBase,.024);
+  flatSurface(land,[[-88,-65],[-67,-80],[-35,-79],[-16,-68],[-15,-38],[-25,-23],[-42,-21],[-60,-24],[-83,-20],[-90,-41]],mosaic,.04);
   flatSurface(land,[[-68,-64],[-53,-68],[-42,-58],[-38,-47],[-44,-39],[-64,-39],[-72,-53]],marble,.062);
+  plotPath(land,[[-43,-45],[-45,-48],[-49,-51],[-49,-60],[-52,-65],[-56,-69],[-67,-72]],4.3,marble);
+  plotPath(land,[[-48,-49],[-43,-54],[-40,-59],[-33,-63],[-25,-63]],3.2,marble,.077);
   for (let i=0;i<9;i++) {
     const paving = box(3.6,.05,.78,marble,-49,.09,-46-i*.92,land,.035);
     paving.castShadow = false;
@@ -334,16 +455,80 @@ function sanctuary(scene,parts) {
   }
   const arch = instantMesh(land,new T.TorusGeometry(3,.16,10,48,Math.PI),trim,-49,4.55,-54);
   arch.castShadow = true;
-  const cloudMaterial = new T.MeshStandardMaterial({color:0xf5efff,roughness:1,transparent:true,opacity:.77,depthWrite:false});
+  const cloudMaterial = new T.MeshStandardMaterial({color:0xffffff,roughness:1,transparent:true,opacity:.79,depthWrite:false});
+  const cloudLow = new T.MeshStandardMaterial({color:0xe4edf7,roughness:1});
+  const stoneBaluster = new T.CylinderGeometry(.19,.26,.73,9);
+  for (const side of [-1,1]) {
+    const axis = -49+side*2.35;
+    for (let i=0;i<18;i++) instantMesh(land,stoneBaluster,marble,axis,.48,-56-i*.75);
+    box(.32,.15,13.6,marble,axis,.91,-62.2,land,.07);
+    box(.40,.09,13.1,marble,axis,.13,-62.2,land,.035);
+    for (let i=0;i<5;i++) {
+      const x=axis+side*(3+i*3);
+      const z=-62-i*1.8;
+      cyl(.76,.19,marble,x,.13,z,land);
+      cyl(.68,.22,mosaic,x,.28,z,land);
+    }
+  }
+  const chapel = localGroup(land,-56,0,-70);
+  box(10,.40,7.5,marble,0,.2,0,chapel,.11);
+  box(10.7,.25,8.15,marble,0,.12,0,chapel,.09);
+  box(9.2,.26,6.6,trim,0,6.05,0,chapel,.06);
+  box(9.7,.31,7.2,marble,0,5.78,0,chapel,.09);
+  for (const x of [-4,-2,2,4]) {
+    for (const z of [-2.9,2.9]) {
+      cyl(.29,5.25,marble,x,3.01,z,chapel);
+      cyl(.39,.24,trim,x,.54,z,chapel);
+      cyl(.39,.24,trim,x,5.5,z,chapel);
+    }
+  }
+  const dome = mesh(new T.SphereGeometry(3,36,15,0,fullTurn,0,Math.PI*.5),marble,0,6.15,0,chapel);
+  dome.scale.set(1.15,.60,.96);
+  cyl(.10,1.13,trim,0,8,0,chapel);
+
+  const water = new T.MeshPhysicalMaterial({color:0x74c6d4,metalness:.38,roughness:.19,clearcoat:1});
+  const fountain=localGroup(land,-29,0,-63);
+  cyl(3.04,.22,marble,0,.11,0,fountain);
+  cyl(2.88,.14,trim,0,.17,0,fountain);
+  cyl(2.75,.041,water,0,.263,0,fountain);
+  cyl(.29,1.29,marble,0,.66,0,fountain);
+  cyl(1.05,.15,marble,0,1.25,0,fountain);
+  cyl(.99,.055,water,0,1.34,0,fountain);
+  cyl(.065,.42,trim,0,1.52,0,fountain);
+  const waterLight=new T.MeshBasicMaterial({color:0xa8e7e9,transparent:true,opacity:.43,depthWrite:false});
+  const spray = [];
+  for (let index=0;index<8;index++) {
+    const angle=index/8*fullTurn;
+    const arc=new T.QuadraticBezierCurve3(new T.Vector3(0,1.73,0),
+      new T.Vector3(Math.sin(angle)*.43,2.04,Math.cos(angle)*.43),
+      new T.Vector3(Math.sin(angle)*.80,1.39,Math.cos(angle)*.80));
+    spray.push(instantMesh(fountain,new T.TubeGeometry(arc,10,.028,4,false),waterLight));
+  }
+
   const random = randomSequence(669);
-  const cloud = Array.from({length:74},(_,i)=>{
-    const angle=i*.76,spread=12+random()*25;
-    return {x:-51+Math.sin(angle)*spread,y:.31+random()*1.4,z:-53+Math.cos(angle)*spread,
-      sx:1.5+random()*3.4,sy:1+random()*1.5,sz:1.6+random()*2.6};
+  const cloud = Array.from({length:218},(_,i)=>{
+    const angle=i*2.39996;
+    const radius=32+random()*61;
+    return {x:-52+Math.sin(angle)*radius,y:-.10+random()*4.55,z:-54+Math.cos(angle)*radius,
+      sx:2.1+random()*9.4,sy:1.1+random()*3.6,sz:2.5+random()*8.1,
+      color:random()<.44?0xd6e5ee:0xfff4e2};
   });
-  // Leave the central walkable space clear and put the cloud banks at the horizon edge.
-  return spread(land,new T.SphereGeometry(1,12,8),cloudMaterial,
-    cloud.filter(({x,z})=>x<-57 || z<-62));
+  const clouds = spread(land,new T.SphereGeometry(1,12,8),cloudMaterial,
+    cloud.filter(({x,z})=>x<-89 || x>-15 || z<-82 || z>-20));
+  const cloudSkirt = Array.from({length:90},(_,i)=>{
+    const angle=i*2.39996;
+    const radius=55+random()*65;
+    return {x:-51+Math.sin(angle)*radius,y:-3+random()*2,z:-51+Math.cos(angle)*radius,
+      sx:4+random()*12,sy:2+random()*2,sz:4+random()*9};
+  });
+  spread(land,new T.SphereGeometry(1,9,6),cloudLow,cloudSkirt);
+  const motes=particles(land,{count:103,seed:731,span:7,width:64,depth:62,color:0xffe7af,size:.14,opacity:.67});
+  motes.cloud.position.set(-51,.13,-49);
+  const sun=instantMesh(land,new T.SphereGeometry(5.7,24,16),
+    new T.MeshBasicMaterial({color:0xffedc5,fog:false,toneMapped:false}),-62,27,-113);
+  sun.visible=false;
+  land.visible=false;
+  return {land,clouds,motes,sun,waterLight};
 }
 
 const riverCenter = z=>-48+Math.sin((z-3)*.12)*2.6;
@@ -430,40 +615,69 @@ export function buildFrontiers(parts) {
     const returnGate = {name:'Return to village',...gate.back,return:true,tint:gate.tint,
       target:{x:gate.x+Math.sin(gate.facing)*4,z:gate.z+Math.cos(gate.facing)*4,yaw:gate.facing}};
     portals.push(returnGate);
-    gateEffects.push(makeGate(parts,gate),makeGate(parts,returnGate));
+    const forward = makeGate(parts,gate), back = makeGate(parts,returnGate);
+    if (Object.hasOwn(realmLimits,gate.name)) {
+      back.realm=gate.name;
+      back.group.visible=false;
+    }
+    gateEffects.push(forward,back);
   }
   const sea = beach(scene,parts);
-  const lava = volcanic(scene,parts);
-  const clouds = sanctuary(scene,parts);
+  const {land:hell,lava,ash,sun:hellSun} = volcanic(scene,parts);
+  const {land:heaven,clouds,motes,sun:heavenSun,waterLight} = sanctuary(scene,parts);
   const {river,sun,glow,crate,indicator}=overlooks(scene,parts);
-  const blockingProps = [...beachPalms,...beachShade,...heavenColumns];
+  const blockingProps = [...beachPalms,...beachShade,
+    ...heavenColumns.map(([x,z])=>[x+heavenOffset,z])];
+
+  function realmAt(x,z) {
+    for (const [name,bounds] of realmEntries) {
+      if (x>=bounds.minX && x<=bounds.maxX && z>=bounds.minZ && z<=bounds.maxZ) return name;
+    }
+    return null;
+  }
 
   return {
     portals,
     jetpack:{x:-37,z:15},
+    realmBounds(name) {
+      return Object.hasOwn(realmLimits,name) ? realmLimits[name] : null;
+    },
     areaAt(x,z) {
+      const realm = realmAt(x,z);
+      if (realm) return realm;
       if (x>35 && z>43) return 'Sea Beach';
-      if (x>37 && z<-35) return 'Hell';
-      if (x<-38 && z<-39) return 'Heaven';
       if (x<-34 && x>-56 && z>2 && z<23) return 'Sunset River';
       return null;
     },
     blocksWalk(x,z) {
       const riverWet=z>-22 && z<38 && Math.abs(x-riverCenter(z))<riverWidth*.5+.12;
       const hasCrossing=riverCrossings.some(crossing=>Math.abs(z-crossing)<1.02);
-      const lavaWet=x>50 && z<-54;
+      const realm = realmAt(x,z);
+      const lavaWet=realm==='Hell' && lavaBasins.some(basin=>contains(basin,x-hellOffset,z));
       const seaWet=z>43 && x>59.15+Math.sin(z*.16)*1.5;
+      const fountainBlock=realm==='Heaven' && Math.hypot(x-heavenOffset+29,z+63)<3.28;
+      const bridgeRail=realm==='Heaven' && z>-69 && z<-55 &&
+        Math.abs(Math.abs(x-heavenOffset+49)-2.35)<.58;
       return (riverWet && !hasCrossing) || lavaWet || seaWet ||
+        fountainBlock || bridgeRail ||
         blockingProps.some(([propX,propZ])=>Math.abs(x-propX)<.55 && Math.abs(z-propZ)<.55);
     },
     update(time,x,z) {
-      for (const {film,glow:rim} of gateEffects) {
+      const realm = realmAt(x,z);
+      for (const {film,glow:rim,group,realm:gateRealm} of gateEffects) {
+        group.visible=gateRealm ? realm===gateRealm : !realm;
+        if (!group.visible) continue;
         film.uniforms.clock.value=time;
         rim.emissiveIntensity=1.01+.30*(.5+Math.sin(time*2.0)*.5);
       }
       sea.uniforms.clock.value=river.uniforms.clock.value=lava.uniforms.clock.value=time;
       clouds.position.x=Math.sin(time*.12)*.75;
       clouds.position.y=Math.sin(time*.23)*.12;
+      waterLight.opacity=.41+Math.sin(time*5.3)*.10;
+      hell.visible=hellSun.visible=realm==='Hell';
+      heaven.visible=heavenSun.visible=realm==='Heaven';
+      if (hell.visible) ash.update(time);
+      if (heaven.visible) motes.update(time*.42);
       crate.position.y=1.02+Math.sin(time*2.35)*.13;
       crate.rotation.y=time*.7;
       indicator.emissiveIntensity=.95+Math.sin(time*2.6)*.26;
