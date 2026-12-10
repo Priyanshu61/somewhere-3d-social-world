@@ -1,7 +1,7 @@
 export function createRideSeats({client,validCar,canBoard,onChange,onReject}) {
   let occupants = [];
   let revision = 0;
-  let pending = false;
+  let pending = null;
   let pendingTimer;
   const own = ()=>client.user?.id || 'local';
   const isHost = ()=>client.room?.hostId===own();
@@ -11,11 +11,12 @@ export function createRideSeats({client,validCar,canBoard,onChange,onReject}) {
 
   function clearPending() {
     clearTimeout(pendingTimer);
-    pending=false;
+    pending=null;
   }
   function install(next) {
     occupants=next;
-    clearPending();
+    const assigned=mySeat();
+    if ((pending?.action==='join' && assigned) || (pending?.action==='leave' && !assigned)) clearPending();
     onChange();
   }
   function publish() {
@@ -32,14 +33,24 @@ export function createRideSeats({client,validCar,canBoard,onChange,onReject}) {
   }
   function release(user) {
     const seat=occupants.find(item=>item.user===user);
-    if (!seat) return;
-    install(occupants.filter(item=>item!==seat && !(seat.role==='driver' && item.car===seat.car)));
+    if (seat) install(occupants.filter(item=>item!==seat && !(seat.role==='driver' && item.car===seat.car)));
     if (client.connected) publish();
   }
   function reset() {
     clearPending();
     occupants=[];
     revision=0;
+  }
+  function request(action,details) {
+    const intent=crypto.randomUUID();
+    pending={action,intent};
+    const timeout=()=>{
+      if (pending?.intent!==intent) return;
+      clearPending();
+      onReject('Couldn’t reach your room host. Try again.');
+    };
+    pendingTimer=setTimeout(timeout,4500);
+    send({type:'vehicle-request',action,intent,...details}).then(sent=>{if (!sent) timeout()});
   }
 
   window.addEventListener('room-data',({detail:{from,data}})=>{
@@ -49,8 +60,11 @@ export function createRideSeats({client,validCar,canBoard,onChange,onReject}) {
     } else if (data?.type==='vehicle-request' && isHost()) {
       if (data.action==='leave') return release(from);
       const point={x:data.x,z:data.z};
-      if (data.action==='join' && !claim(from,data.car,data.role,point)) send({type:'vehicle-denied',to:from});
-    } else if (from===client.room.hostId && data?.type==='vehicle-denied' && data.to===own() && pending) {
+      if (data.action==='join' && !claim(from,data.car,data.role,point)) {
+        send({type:'vehicle-denied',to:from,intent:typeof data.intent==='string' ? data.intent.slice(0,36) : undefined});
+      }
+    } else if (from===client.room.hostId && data?.type==='vehicle-denied' && data.to===own() &&
+        pending?.action==='join' && (!data.intent || data.intent===pending.intent)) {
       clearPending();
       onReject('That seat is unavailable. Move closer and try again.');
     } else if (from===client.room.hostId && data?.type==='vehicle-seats' &&
@@ -75,23 +89,19 @@ export function createRideSeats({client,validCar,canBoard,onChange,onReject}) {
   });
   return {
     mySeat,find,reset,
-    get pending(){return pending;},
+    get pending(){return pending?.action || null;},
     join(car,role,point) {
       if (pending) return;
       if (!client.connected || isHost()) {
         if (!claim(own(),car,role,point)) onReject('That seat is unavailable.');
         return;
       }
-      pending=true;
-      pendingTimer=setTimeout(()=>{
-        clearPending();
-        onReject('Couldn’t reach your room host. Try again.');
-      },4500);
-      send({type:'vehicle-request',action:'join',car,role,x:point.x,z:point.z});
+      request('join',{car,role,x:point.x,z:point.z});
     },
     leave() {
+      if (pending) return;
       if (!client.connected || isHost()) release(own());
-      else send({type:'vehicle-request',action:'leave'});
+      else request('leave');
     }
   };
 }

@@ -52,19 +52,32 @@
   <label for="gameSoundsVolume">Game sounds <output id="gameSoundsPercent" for="gameSoundsVolume">30%</output></label>
   <input id="gameSoundsVolume" type="range" min="0" max="100" value="30">
   <label><input id="npcVoices" type="checkbox" checked> Spoken NPC dialogue</label>
-</div></section>
+</div>
+<label class="world-atmosphere">World atmosphere<select id="mood"><option value="sunny">Sunny meadow</option><option value="golden">Golden afternoon</option><option value="evening">Firefly evening</option></select></label>
+</section>
 <section class="wardrobe">
   <h3>Character</h3>
-  <p>Choose the look your friends will see in the world.</p>
-  <label>Character model<select id="look-preset"><option value="man">Man</option><option value="woman">Woman</option><option value="classic">Classic custom</option></select></label>
-  <div id="classic-look" hidden>
-    <label>Jacket<select id="look-outfit"><option value="coral">Sunset coral</option><option value="teal">Ocean teal</option><option value="violet">Lilac bloom</option><option value="gold">Golden hour</option></select></label>
-    <label>Skin tone<select id="look-skin"><option value="light">Light</option><option value="warm">Warm</option><option value="deep">Deep</option></select></label>
-    <label>Hair<select id="look-hair"><option value="swept">Side swept</option><option value="curly">Soft curls</option><option value="bun">Tied up</option></select></label>
-  </div>
+  <fieldset class="wardrobe-group">
+    <legend>Appearance</legend>
+    <div class="wardrobe-grid">
+      <label>Character model<select id="look-preset"><option value="man">Man</option><option value="woman">Woman</option><option value="classic">Classic</option></select></label>
+      <label>Body build<select id="look-body"><option value="slim">Slim</option><option value="average">Average</option><option value="broad">Broad</option></select></label>
+      <label class="wardrobe-wide">Skin tone<select id="look-skin"><option value="light">Light</option><option value="warm">Warm</option><option value="deep">Deep</option></select></label>
+      <label>Hair style<select id="look-hair"><option value="swept">Side swept</option><option value="curly">Soft curls</option><option value="bun">Tied up</option></select></label>
+      <label>Hair color<select id="look-hairColor"><option value="natural">Natural</option><option value="black">Black</option><option value="brown">Brown</option><option value="blond">Blond</option><option value="auburn">Auburn</option></select></label>
+    </div>
+  </fieldset>
+  <fieldset class="wardrobe-group">
+    <legend>Wardrobe</legend>
+    <div class="wardrobe-grid">
+      <label>Top<select id="look-top"><option value="casual">Casual</option><option value="jacket">Jacket</option><option value="formal">Formal</option></select></label>
+      <label>Top color<select id="look-outfit"><option value="coral">Sunset coral</option><option value="teal">Ocean teal</option><option value="violet">Lilac bloom</option><option value="gold">Golden hour</option></select></label>
+      <label>Pants<select id="look-pants"><option value="denim">Denim</option><option value="tailored">Tailored</option><option value="light">Light</option></select></label>
+      <label>Shoes<select id="look-shoes"><option value="sneakers">Sneakers</option><option value="boots">Boots</option><option value="dress">Dress shoes</option></select></label>
+    </div>
+  </fieldset>
   <small id="look-status" role="status" hidden></small>
-  <label>World atmosphere<select id="mood"><option value="sunny">Sunny meadow</option><option value="golden">Golden afternoon</option><option value="evening">Firefly evening</option></select></label>
-  <button class="primary" id="previewavatar">See my look ↗</button>
+  <button type="button" class="primary" id="previewavatar">Preview in world</button>
 </section></div></dialog><button id="cinemaMax" title="Frame the cinema screen while keeping the theater visible">⤢ Expand screen</button>
 <div id="cinemaTools"><button id="cinemaChat">Chat</button><button id="cinemaControls">Playback controls</button></div><dialog id="accountDialog" class="room-dialog" aria-labelledby="authTitle"><div class="eyebrow">SOMEWHERE · COME AS YOU ARE</div><h2 id="authTitle">Your people. Your little world.</h2><p>Meet at the café. Share a movie. Stay a while.</p><form id="authForm"><label>What should your friends call you?<input id="guestName" maxlength="30" autocomplete="nickname" placeholder="Your nickname" required></label><p id="authError" class="form-error" role="alert"></p><button id="authSubmit" class="primary">Enter as a guest →</button></form><p class="quiet">No account or password. No short trial timer. Your private room still needs an invitation and the host’s approval.</p><p class="quiet">Guest identities belong to this browser. Names aren’t verified—check the guest code with your friend before approving.</p></dialog><dialog id="roomDialog" class="room-dialog" aria-labelledby="lobbyTitle"><button id="roomClose" class="dialog-close" aria-label="Close room panel" hidden>×</button><div class="eyebrow">A LITTLE CLOSER</div><h2 id="lobbyTitle">Make room for your people.</h2><div class="account-line"><span>Visiting as <b id="accountName"></b></span><button id="signOut">End guest session</button></div><div id="roomHome"><form id="createRoom"><h3>A place of your own</h3><label>Room name<input id="newRoomName" maxlength="60" value="Our little world" required></label><button class="primary">Create private room</button></form><form id="joinRoom"><h3>Have an invitation?</h3><label>Private invitation link or code<textarea id="joinCode" rows="2" required placeholder="Paste your friend’s complete invitation"></textarea></label><button class="primary">Ask to join</button></form><div id="recentRooms"></div><p class="quiet">Up to 10 people, including the host. Invitations last 10 minutes. The host approves each guest and can lock joining sooner.</p></div><div id="roomActive" hidden><div class="room-heading"><h3 id="roomName"></h3><span id="memberCount"></span></div><small id="roomId"></small><p id="inviteCountdown" class="room-status"></p><p id="waitingRoom" role="status"></p><ul id="roomMembers"></ul><div id="hostRoomControls"><button id="copyInvite" class="primary">Copy private invitation</button><button id="lockRoom" class="primary">Build &amp; lock room</button><p class="quiet">Check each guest code before approving. Locking immediately ends invitations, including pending requests. Approved members can reconnect.</p><div id="invitationDetails" hidden><label>Keep this full invitation private<textarea id="invitationText" readonly rows="3"></textarea></label></div><details><summary>End this room</summary><p>Closes this room for everyone. Create a new room for another gathering.</p><button id="closeRoom">Close room for everyone</button></details></div><button id="enterWorld" class="primary" hidden>Enter the world →</button><button id="leaveRoom">Back to rooms</button><p class="quiet">Chat and world updates are encrypted between room members. Room membership is visible to the server. Keep this browser’s guest session to rejoin. Another device is a new guest and needs fresh approval.</p></div><p id="roomError" class="form-error" role="alert"></p></dialog>
 <section id="parkMusicDock" aria-label="Willow Park music player" hidden>
@@ -74,5 +87,5 @@
   </div>
   <iframe id="parkPlayer" title="Willow Park YouTube player" width="200" height="200" referrerpolicy="strict-origin-when-cross-origin" allowfullscreen></iframe>
 </section>
-<div id="portalFlash" aria-hidden="true"></div><div id="npcCaption" role="status" hidden></div><div id="toast" role="status"></div><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script><script type="module" src="social.js?v=original-movie"></script></body></html>
+<div id="portalFlash" aria-hidden="true"></div><div id="npcCaption" role="status" hidden></div><div id="toast" role="status"></div><script type="importmap">{"imports":{"three":"./vendor/three.module.js","three/addons/":"./vendor/addons/"}}</script><script type="module" src="social.js?v=wardrobe-portals"></script></body></html>
 

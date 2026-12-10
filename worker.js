@@ -3,6 +3,12 @@ const random=()=>btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Arr
 const hash=async s=>Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s))),b=>b.toString(16).padStart(2,'0')).join('');
 const fail=(status,message)=>{throw Object.assign(Error(message),{status})};
 const json=(data,status=200,headers={})=>Response.json(data,{status,headers:{'Cache-Control':'no-store','Referrer-Policy':'no-referrer','X-Content-Type-Options':'nosniff',...headers}});
+const avatarChoices={
+ preset:['man','woman','classic'],body:['slim','average','broad'],
+ skin:['light','warm','deep'],hair:['swept','curly','bun'],hairColor:['natural','black','brown','blond','auburn'],
+ top:['casual','jacket','formal'],outfit:['coral','teal','violet','gold'],
+ pants:['denim','tailored','light'],shoes:['sneakers','boots','dress']
+};
 export default {async fetch(request,env){const url=new URL(request.url);if(url.pathname==='/health')return json({ok:true});if(url.pathname.startsWith('/api/')||url.pathname==='/socket')return env.HUB.get(env.HUB.idFromName('guest-world-v1')).fetch(request);return env.ASSETS.fetch(request)}};
 export class GuestHub extends DurableObject {
  constructor(ctx,env){super(ctx,env);this.ctx=ctx;this.sql=ctx.storage.sql;this.limits=new Map();this.sql.exec('CREATE TABLE IF NOT EXISTS guests(session TEXT PRIMARY KEY,id TEXT UNIQUE,data TEXT,expires INTEGER); CREATE TABLE IF NOT EXISTS rooms(id TEXT PRIMARY KEY,data TEXT,updated INTEGER); CREATE TABLE IF NOT EXISTS limits(key TEXT PRIMARY KEY,n INTEGER,until INTEGER);');}
@@ -23,7 +29,17 @@ export class GuestHub extends DurableObject {
   }
   if(!g)fail(401,'Choose a nickname to enter');const user=JSON.parse(g.data);
   if(path==='/api/me'&&req.method==='GET'){const rooms=this.sql.exec('SELECT data FROM rooms ORDER BY updated DESC LIMIT 1000').toArray().map(r=>JSON.parse(r.data)).filter(r=>r.members.some(m=>m.id===user.id&&m.state==='approved')).slice(0,10).map(r=>({id:r.id,name:r.name,locked:r.locked}));return json({user,rooms})}
-  if(path==='/api/me'&&req.method==='PUT'){const avatar={};for(const[k,values]of Object.entries({preset:['man','woman','classic'],outfit:['coral','teal','violet','gold'],skin:['light','warm','deep'],hair:['swept','curly','bun']}))if(values.includes(b.avatar?.[k]))avatar[k]=b.avatar[k];user.avatar=avatar;this.sql.exec('UPDATE guests SET data=? WHERE session=?',JSON.stringify(user),session);return json({ok:true})}
+  if(path==='/api/me'&&req.method==='PUT'){
+   const avatar={};
+   for(const [key,choices] of Object.entries(avatarChoices)){
+    const value=b.avatar?.[key];
+    if(choices.includes(value)) avatar[key]=value;
+    else if(choices.includes(user.avatar?.[key])) avatar[key]=user.avatar[key];
+   }
+   user.avatar=avatar;
+   this.sql.exec('UPDATE guests SET data=? WHERE session=?',JSON.stringify(user),session);
+   return json({ok:true});
+  }
   if(path==='/api/auth/logout'&&req.method==='POST'){this.sql.exec('DELETE FROM guests WHERE session=?',session);for(const ws of this.ctx.getWebSockets())if(ws.deserializeAttachment().uid===user.id)ws.close(4001,'Guest session ended');return json({ok:true},200,{'Set-Cookie':`somewhere_guest=; HttpOnly; SameSite=Strict; Path=/; Max-Age=0${secure}`})}
   if(path==='/api/rooms'&&req.method==='POST'){this.limit('rooms:'+user.id,10,3600000);const invite=random(),digest=await hash(invite),room={id:crypto.randomUUID(),hostId:user.id,name:String(b.name||'Our little world').slice(0,60),invite:digest,inviteExpiresAt:Date.now()+600000,locked:false,closed:false,capacity:10,members:[{id:user.id,name:user.name,username:user.username,state:'approved'}]};this.save(room);return json({room:this.state(room),invite},201)}
   if(path==='/socket'){

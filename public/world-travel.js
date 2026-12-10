@@ -7,6 +7,8 @@ import {buildCars,buildCar,buildJetpack} from './vehicles.js';
 export const flightCeiling = 19;
 const nearby = (item, position, radius) => Math.hypot(item.x-position.x,item.z-position.z)<radius;
 const blend = (current,target,speed,dt) => T.MathUtils.lerp(current,target,1-Math.exp(-speed*dt));
+const stoppedSpeed = 1.15;
+const villageBounds = {minX:-60,maxX:60,minZ:-60,maxZ:60};
 
 export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce,portalEffect}) {
   const cars = buildCars({scene});
@@ -24,7 +26,7 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
       if (!Number.isFinite(point?.x) || !Number.isFinite(point?.z)) return false;
       if (role==='driver') return nearby(spotFor(id),point,3.5);
       const car=visibleCar(id);
-      return !!car && Math.abs(car.motion||0)<1.15 && nearby(car.model.position,point,3.7);
+      return !!car && Math.abs(car.motion||0)<stoppedSpeed && nearby(car.model.position,point,3.7);
     },
     onChange:applySeat,
     onReject:announce
@@ -64,16 +66,71 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
   }
 
   function safeExit(position,angle) {
+    const bounds = boundsFor(position);
     const points=[1,-1].map(side=>({
       x:position.x+Math.cos(angle)*side*1.85,z:position.z-Math.sin(angle)*side*1.85
     }));
     points.push({x:position.x-Math.sin(angle)*3,z:position.z-Math.cos(angle)*3});
-    return points.find(point=>Math.abs(point.x)<59 && Math.abs(point.z)<59 && !blocked(point.x,point.z));
+    points.push({x:position.x+Math.sin(angle)*3,z:position.z+Math.cos(angle)*3});
+    return points.find(point=>inside(bounds,point.x,point.z) && !blocked(point.x,point.z));
+  }
+
+  function boundsFor({x,z}) {
+    return frontiers.realmBounds(frontiers.realmAt(x,z)) || villageBounds;
+  }
+
+  function inside(bounds,x,z) {
+    return x>bounds.minX+.2 && x<bounds.maxX-.2 && z>bounds.minZ+.2 && z<bounds.maxZ-.2;
+  }
+
+  function carFits(car,x,z,yaw,bounds) {
+    const otherCars=[...cars,...remoteCars.values()].filter(other=>other!==car && other.model.visible);
+    const forwardX=Math.sin(yaw), forwardZ=Math.cos(yaw);
+    const bike=car.kind==='bike';
+    return (bike?[-1.1,0,1.1]:[-2.17,0,2.17]).every(offset=>(bike?[-.31,.31]:[-.89,.89]).every(side=>{
+      const px=x+forwardX*offset+forwardZ*side;
+      const pz=z+forwardZ*offset-forwardX*side;
+      return inside(bounds,px,pz) && !blocked(px,pz) && !otherCars.some(({model})=>{
+        const dx=px-model.position.x, dz=pz-model.position.z, angle=model.rotation.y;
+        return Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))<1 &&
+          Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))<2.2;
+      });
+    }));
+  }
+
+  function portalArrival(gate) {
+    const aim=gate.vehicleTarget || gate.target;
+    const angle=aim.yaw ?? 0;
+    const bounds=boundsFor(aim);
+    const forwardX=Math.sin(angle), forwardZ=Math.cos(angle);
+    for (const [forward,lateral] of [[0,0],[3,0],[0,-3],[0,3],[5,0],[3,-3],[3,3],[-2,0]]) {
+      const x=aim.x+forwardX*forward+forwardZ*lateral;
+      const z=aim.z+forwardZ*forward-forwardX*lateral;
+      if (carFits(driving,x,z,angle,bounds) && safeExit({x,z},angle)) return {x,z,yaw:angle};
+    }
+    return null;
+  }
+
+  function crossPortal(gate) {
+    if (driving && Math.abs(speed)>stoppedSpeed) return announce('Stop at the portal before crossing.');
+    const point=driving ? portalArrival(gate) : gate.target;
+    if (!point) return announce('The exit is blocked. Try the portal again when it is clear.');
+    speed=steer=driveInput=0;
+    land(point,true);
+    const angle=point.yaw ?? 0;
+    look(angle);
+    if (driving) {
+      driving.motion=driving.throttle=0;
+      drawCar(driving,point.x,point.z,angle,0,0,0);
+    }
+    portalEffect();
+    announce(gate.return ? 'Back in Somewhere Village' : gate.name);
   }
 
   function clearRider() {
     const angle=me.rotation.y;
-    const destination=exitPoint || safeExit(me.position,angle);
+    const destination=exitPoint && nearby(exitPoint,me.position,4) && !blocked(exitPoint.x,exitPoint.z) ?
+      exitPoint : safeExit(me.position,angle);
     const last=driving || passenger;
     if (driving) {
       const spot=spotFor(driving.id);
@@ -113,7 +170,7 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
   }
 
   function leaveRide() {
-    if (Math.abs(rideSpeed())>1.15) {
+    if (Math.abs(rideSpeed())>stoppedSpeed) {
       announce('Stop before getting out.');
       return;
     }
@@ -127,20 +184,16 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
   }
 
   function action() {
-    if (driving || passenger) return {label:driving?.kind==='bike' || passenger?.kind==='bike'?'Get off bike':'Exit car',activate:leaveRide};
-    if (rideSeats.pending) return {label:'Waiting for seat…',activate(){}};
-
+    if (rideSeats.pending) return {label:rideSeats.pending==='leave'?'Getting out…':'Waiting for seat…',activate(){}};
     if (me.position.y>.35) return null;
-    const gate = frontiers.portals.find(item=>nearby(item,me.position,2.8));
-    if (gate) return {
-      label:gate.return ? 'Return to village' : 'Enter '+gate.name,
-      activate(){
-        land(gate.target);
-        look(gate.target.yaw ?? 0);
-        portalEffect();
-        announce(gate.return ? 'Back in Somewhere Village' : gate.name);
-      }
-    };
+    const gate=!passenger && frontiers.portals.find(item=>nearby(item,me.position,driving?3.7:2.8));
+    if (gate) {
+      const verb=driving?.kind==='bike' ? 'Ride' : 'Drive';
+      const label=driving ? (gate.return ? verb+' back to village' : verb+' to '+gate.name) :
+        (gate.return ? 'Return to village' : 'Enter '+gate.name);
+      return {label,activate:()=>crossPortal(gate)};
+    }
+    if (driving || passenger) return {label:driving?.kind==='bike' || passenger?.kind==='bike'?'Get off bike':'Exit car',activate:leaveRide};
     if (nearby(frontiers.jetpack,me.position,3)) return {
       label:jetpack?'Return jetpack':'Equip jetpack',
       activate(){
@@ -149,7 +202,7 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
         announce(jetpack?'Jetpack ready. Hold Space to rise and Shift to descend.':'Jetpack returned.');
       }
     };
-    const stopped = [...remoteCars.values()].find(car=>Math.abs(car.motion||0)<1.15 &&
+    const stopped = [...remoteCars.values()].find(car=>Math.abs(car.motion||0)<stoppedSpeed &&
       !rideSeats.find(car.id,'passenger') && nearby(car.model.position,me.position,3.25));
     if (stopped) return {label:'Ride with your friend',activate:()=>rideSeats.join(stopped.id,'passenger',me.position)};
     const spot=parked.find(item=>item.car.model.visible && nearby(item,me.position,3.25));
@@ -165,28 +218,19 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
   }
 
   function drive(dt) {
-    const accelerate = Number(holding('w','arrowup'))-Number(holding('s','arrowdown'));
+    const leaving=rideSeats.pending;
+    const accelerate = leaving ? 0 : Number(holding('w','arrowup'))-Number(holding('s','arrowdown'));
     const turn = Number(holding('a','arrowleft'))-Number(holding('d','arrowright'));
-    const braking = keys.has(' ');
+    const braking = leaving || keys.has(' ');
     const bike=driving.kind==='bike';
     driveInput=braking ? 0 : Math.abs(accelerate);
     const aim = braking ? 0 : accelerate<0 ? (bike?-2.7:-6) : accelerate ? (bike?15:19) : 0;
     speed=blend(speed,aim,braking?10:accelerate?2.2:1.4,dt);
     steer=blend(steer,turn,10,dt);
     const yaw=me.rotation.y+steer*Math.min(Math.abs(speed)/4,1)*Math.sign(speed)*1.5*dt;
-    const x=T.MathUtils.clamp(me.position.x+Math.sin(yaw)*speed*dt,-58,58);
-    const z=T.MathUtils.clamp(me.position.z+Math.cos(yaw)*speed*dt,-58,58);
-    const otherCars=[...cars,...remoteCars.values()].filter(car=>car!==driving && car.model.visible);
-    const blockedCar=(bike?[-.98,0,.98]:[-1.9,0,1.9]).some(offset=>(bike?[-.24,.24]:[-.84,.84]).some(side=>{
-      const px=x+Math.sin(yaw)*offset+Math.cos(yaw)*side;
-      const pz=z+Math.cos(yaw)*offset-Math.sin(yaw)*side;
-      return blocked(px,pz) || otherCars.some(({model})=>{
-        const dx=px-model.position.x, dz=pz-model.position.z, angle=model.rotation.y;
-        return Math.abs(dx*Math.cos(angle)-dz*Math.sin(angle))<1 &&
-          Math.abs(dx*Math.sin(angle)+dz*Math.cos(angle))<2.2;
-      });
-    }));
-    if (blockedCar) speed=0;
+    const x=me.position.x+Math.sin(yaw)*speed*dt;
+    const z=me.position.z+Math.cos(yaw)*speed*dt;
+    if (!carFits(driving,x,z,yaw,boundsFor(me.position))) speed=0;
     else {
       me.position.set(x,0,z);
       me.rotation.y=yaw;
@@ -235,6 +279,13 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
   function followPassenger() {
     const car=passenger && visibleCar(passenger.id);
     if (!car) return 0;
+    const crossing=frontiers.realmAt(me.position.x,me.position.z)!==frontiers.realmAt(car.model.position.x,car.model.position.z);
+    if (crossing) {
+      exitPoint=null;
+      land(car.model.position,true);
+      look(car.model.rotation.y);
+      portalEffect();
+    }
     me.position.copy(car.model.position);
     me.rotation.y=car.model.rotation.y;
     return Math.abs(car.motion||0);
@@ -253,6 +304,7 @@ export function createTravel({scene,me,keys,frontiers,blocked,land,look,announce
       }
       return null;
     }
+    if (id && assigned.role==='passenger') actor.position.copy(car.model.position);
     const bike=car.kind==='bike';
     const scale=bike?.84:car.id==='aster-r'?.71:.53;
     rig.scale.setScalar(scale);

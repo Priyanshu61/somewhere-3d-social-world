@@ -9,7 +9,10 @@ render();
 draggable(panels.chat,$('.chathead'));
 draggable(panels.player,$('.playerhead'));
 
-const defaultLook={preset:'man',outfit:'coral',skin:'warm',hair:'swept'};
+const defaultLook={
+  preset:'man', body:'average', skin:'warm', hair:'swept', hairColor:'natural',
+  top:'casual', outfit:'coral', pants:'denim', shoes:'sneakers'
+};
 const lookInputs=Object.fromEntries(Object.keys(defaultLook).map(key=>[key,$('#look-'+key)]));
 const lookStatus=$('#look-status');
 let appearance={...defaultLook}, lookChange=0;
@@ -25,17 +28,20 @@ function readLook(saved) {
 
 function applyLook() {
   for (const [key,input] of Object.entries(lookInputs)) input.value=appearance[key];
-  $('#classic-look').hidden=appearance.preset!=='classic';
   const applied=customize(appearance);
   if (!applied) return;
   const change=++lookChange;
   lookStatus.textContent='Loading character…';
   lookStatus.hidden=appearance.preset==='classic';
-  applied.then(ready=>{
+  Promise.resolve(applied).catch(()=>false).then(ready=>{
     if (change!==lookChange) return;
     lookStatus.hidden=ready;
-    lookStatus.textContent=ready?'':'Character could not load. Choose Classic custom, then try again.';
+    lookStatus.textContent=ready?'':'The model could not load. Choose Classic, then try again.';
   });
+}
+
+function storeLook() {
+  try { localStorage.setItem('somewhere-look',JSON.stringify(appearance)); } catch {}
 }
 
 try {
@@ -45,7 +51,7 @@ for (const [key,input] of Object.entries(lookInputs)) {
   input.onchange=()=>{
     appearance[key]=input.value;
     applyLook();
-    try { localStorage.setItem('somewhere-look',JSON.stringify(appearance)); } catch {}
+    storeLook();
     window.dispatchEvent(new CustomEvent('avatar-change',{detail:{...appearance}}));
   };
 }
@@ -56,5 +62,6 @@ window.addEventListener('account-ready',e=>{
   const saved=e.detail.avatar;
   if (!saved || !Object.keys(saved).length) return;
   appearance=readLook(saved);
+  storeLook();
   applyLook();
 });

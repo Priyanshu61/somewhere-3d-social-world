@@ -3,3 +3,15 @@
 
 #featuretoggle{position:fixed;top:24px;right:24px;z-index:20;border:1px solid #fff9;border-radius:12px;background:#285f50;color:#fff9e6;padding:13px 18px;font-size:12px;font-weight:600;box-shadow:0 5px 20px #16443425;cursor:pointer}.gameactions{top:24px;right:190px;max-width:calc(100% - 460px)}.focus-world .gameactions,.focus-world .gamebrand{display:none}.focus-world .touchpad{opacity:.8}#leave-seat{display:block;margin-top:12px}.wardrobe label select{cursor:pointer}#featuretoggle:focus-visible{outline:3px solid #edbf6b;outline-offset:3px}@media(max-width:1100px){.gameactions{top:75px;right:24px;max-width:calc(100% - 48px)}.worldtitle{top:145px}}@media(max-width:700px){#featuretoggle{top:20px;right:12px;padding:10px;font-size:10px}.gameactions{top:65px;right:12px;max-width:calc(100% - 24px)}.worldtitle{top:145px}.focus-world .gameactions{display:none}}
 .evening-world .gamebrand,.evening-world .worldtitle h1{color:#fff1d1;text-shadow:0 2px 8px #10223170}.evening-world .gamebrand span,.evening-world .worldtitle>span,.evening-world .worldtitle p{color:#e0e9d4}
+
+#settings{width:min(710px,calc(100% - 24px))}
+.wardrobe-group{min-inline-size:0;margin:0 0 14px;padding:10px 0 0;border:0;border-top:1px solid #cad8c7}
+.wardrobe-group legend{padding:0 8px 0 0;font-size:11px;font-weight:700;color:#315548}
+.wardrobe-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px 12px}
+.wardrobe-grid label{margin:0;font-weight:600}
+.wardrobe-grid .wardrobe-wide{grid-column:1/-1}
+.wardrobe-grid select{font-weight:400}
+#look-status:not([hidden]){display:block;margin-bottom:8px}
+.world-atmosphere{display:block;margin-top:20px;font-size:11px;font-weight:700}
+.world-atmosphere select{display:block;width:100%;margin-top:6px;padding:8px;border:1px solid #d0decb;border-radius:8px;background:#fbfcf7;color:#355f4a;font:inherit;font-weight:400}
+@media(max-width:360px){.wardrobe-grid{grid-template-columns:1fr}}

@@ -31,9 +31,12 @@ If you enjoy the project, star the repository and share the [live app](https://s
 ## Explore beyond the village
 
 - Mark **Sea Beach**, **Hell**, or **Heaven** using the map or destination menu. Walk to the gateway and press **E**. Hell and Heaven have separate skies, terrain, and maps. Each destination has a return portal.
-- Find the open-top Aster R, Tide GT, Summit E, and Bullet-style motorcycle along the central road. Press **E** to drive or ride, use **WASD** or the arrow keys to steer and accelerate, and press **Space** to brake. While stopped in the same room, a friend can walk up and press **E** for the passenger seat. The vehicle returns to its parking spot when the driver exits.
+- Find the open-top Aster R, Tide GT, Summit E, and Bullet-style motorcycle along the central road. Press **E** to drive or ride, use **WASD** or the arrow keys to steer and accelerate, and press **Space** to brake. While stopped in the same room, a friend can walk up and press **E** for the passenger seat.
+- Brake near a gateway and press **E** to take your car or bike through. Your passenger comes with you. Use the return gateway to bring the ride back. Away from gates, **E** lets you get out after stopping. The vehicle returns to its village parking spot when the driver exits.
 - Engine sounds respond to throttle and distance. The convertible and motorcycle have different engine notes and exhaust effects. Adjust sound under **Settings → Game audio**.
 - Collect the jetpack at **Sunset River**. Hold **Space** to climb, use **WASD** to fly, and hold **Shift** to descend. On touch screens, use **Rise** and **Descend**.
+
+Open **Settings → Character** to choose a model, body build, skin tone, hairstyle, and hair color. Pick a top, outfit color, pants, and shoes under **Wardrobe**. Your choices save to your guest profile and update for friends in the room.
 
 ## Media sharing
 

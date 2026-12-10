@@ -1,6 +1,7 @@
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {clone} from 'three/addons/utils/SkeletonUtils.js';
+import {makeWardrobe,updateWardrobe} from './avatar-wardrobe.js';
 
 export const avatarPresets=Object.freeze(['man','woman','classic']);
 
@@ -62,13 +63,21 @@ function makeModel(template,actor,preset) {
     const basis=bone.getWorldQuaternion(new T.Quaternion());
     return {bone,driver,basis,inverse:basis.clone().invert(),rest:bone.quaternion.clone()};
   });
-  return {object,joints,expressions,preset};
+  const wardrobe=makeWardrobe(object,bones.get('head'),preset);
+  return {object,joints,expressions,preset,wardrobe,scale:models[preset].scale};
 }
 
 export function clearAvatarPreset(actor) {
   const state=actor.userData;
   state.modelRequest=null;
-  state.model?.object.removeFromParent();
+  const model=state.model;
+  if (model) {
+    model.object.removeFromParent();
+    for (const material of model.wardrobe.materials) material.dispose();
+    const skeletons=new Set();
+    model.object.traverse(node=>{if (node.isSkinnedMesh) skeletons.add(node.skeleton);});
+    for (const skeleton of skeletons) skeleton.dispose();
+  }
   state.model=null;
   if (state.classicModel) state.classicModel.visible=true;
 }
@@ -83,6 +92,7 @@ export async function showAvatarPreset(actor,preset) {
     const template=await load(preset);
     if (state.modelRequest!==request) return false;
     state.model=makeModel(template,state,preset);
+    updateWardrobe(state.model,state.appearance);
     state.rig.add(state.model.object);
     state.classicModel.visible=false;
     updateAvatarPreset(actor);

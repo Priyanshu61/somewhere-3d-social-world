@@ -14,9 +14,11 @@ const fixedGateInfo = [
   {name:'Sea Beach', x:-4, z:53, facing:Math.PI, tint:0x59fbdf,
     target:{x:2,z:coastOffset,yaw:Math.PI*.533}, back:{x:-5,z:coastOffset,facing:Math.PI*.5}},
   {name:'Hell', x:52, z:0, facing:-Math.PI*.5, tint:0xff754e,
-    target:{x:52+hellOffset,z:-44,yaw:Math.PI}, back:{x:44+hellOffset,z:-40,facing:Math.PI*.65}},
+    target:{x:52+hellOffset,z:-44,yaw:Math.PI}, back:{x:44+hellOffset,z:-40,facing:Math.PI*.65},
+    vehicleTarget:{x:52+hellOffset,z:-44,yaw:Math.PI*.62}},
   {name:'Heaven', x:-51, z:-4, facing:Math.PI*.5, tint:0xffe7ac,
-    target:{x:-48+heavenOffset,z:-49,yaw:Math.PI}, back:{x:-43+heavenOffset,z:-45,facing:-Math.PI*.65}}
+    target:{x:-48+heavenOffset,z:-49,yaw:Math.PI}, back:{x:-43+heavenOffset,z:-45,facing:-Math.PI*.65},
+    villageVehicleTarget:{x:-41.7,z:-4,yaw:Math.PI*.5}}
 ];
 
 function randomSequence(seed) {
@@ -458,6 +460,7 @@ function sanctuary(scene,parts) {
 const riverCenter = z=>-48+Math.sin((z-3)*.12)*2.6;
 const riverWidth = 6.2;
 const riverCrossings = [-4,25];
+const bridgeWidth = z=>z===-4 ? 4.5 : 2.4;
 function overlooks(scene,parts) {
   const {box,cyl}=parts;
   const land = localGroup(scene,0,0,0);
@@ -476,10 +479,12 @@ function overlooks(scene,parts) {
   const wood = new T.MeshStandardMaterial({map:grain('#9d7860','#d1ac77','#68584c',800),roughness:.83});
   for (const z of riverCrossings) {
     const x=riverCenter(z);
-    for (let i=0;i<21;i++) box(.45,.13,2.4,wood,x-4.5+i*.45,.11,z,land);
+    const width=bridgeWidth(z);
+    const railOffset=width*.5-.06;
+    for (let i=0;i<21;i++) box(.45,.13,width,wood,x-4.5+i*.45,.11,z,land);
     for (const side of [-1,1]) {
-      for (let i=0;i<4;i++) cyl(.053,.82,0x736351,x-4.35+i*2.97,.50,z+side*1.18,land);
-      box(9.1,.069,.069,0xa48569,x,.85,z+side*1.18,land);
+      for (let i=0;i<4;i++) cyl(.053,.82,0x736351,x-4.35+i*2.97,.50,z+side*railOffset,land);
+      box(9.1,.069,.069,0xa48569,x,.85,z+side*railOffset,land);
     }
   }
   box(8,.24,8.6,wetStone,-39.4,.09,15,land,.14);
@@ -516,7 +521,7 @@ function overlooks(scene,parts) {
     const z=-18+random()*55;
     const side=i%2?1:-1;
     const x=riverCenter(z)+side*(riverWidth*.5+.32+random()*.66);
-    if (riverCrossings.some(crossing=>Math.abs(crossing-z)<2)) continue;
+    if (riverCrossings.some(crossing=>Math.abs(crossing-z)<bridgeWidth(crossing)*.5+.8)) continue;
     reeds.push({x,y:.23,z,sx:.027,sy:.33+random()*.4,sz:.08,rz:(random()-.5)*.27,color:random()>.4?0x536237:0x738246});
   }
   spread(land,new T.ConeGeometry(1,1,4),new T.MeshStandardMaterial({roughness:1}),reeds);
@@ -528,9 +533,10 @@ export function buildFrontiers(parts) {
   const portals = [];
   const gateEffects = [];
   for (const gate of fixedGateInfo) {
-    portals.push({name:gate.name,x:gate.x,z:gate.z,target:gate.target,return:false});
+    portals.push({name:gate.name,x:gate.x,z:gate.z,target:gate.target,vehicleTarget:gate.vehicleTarget,return:false});
     const returnGate = {name:'Return to village',...gate.back,return:true,tint:gate.tint,
-      target:{x:gate.x+Math.sin(gate.facing)*4,z:gate.z+Math.cos(gate.facing)*4,yaw:gate.facing}};
+      target:{x:gate.x+Math.sin(gate.facing)*4,z:gate.z+Math.cos(gate.facing)*4,yaw:gate.facing},
+      vehicleTarget:gate.villageVehicleTarget};
     portals.push(returnGate);
     const forward = makeGate(parts,gate), back = makeGate(parts,returnGate);
     if (Object.hasOwn(realmLimits,gate.name)) {
@@ -568,7 +574,7 @@ export function buildFrontiers(parts) {
     },
     blocksWalk(x,z) {
       const riverWet=z>-22 && z<38 && Math.abs(x-riverCenter(z))<riverWidth*.5+.12;
-      const hasCrossing=riverCrossings.some(crossing=>Math.abs(z-crossing)<1.02);
+      const hasCrossing=riverCrossings.some(crossing=>Math.abs(z-crossing)<bridgeWidth(crossing)*.5-.18);
       const realm = realmAt(x,z);
       const lavaWet=realm==='Hell' && lavaBasins.some(basin=>contains(basin,x-hellOffset,z));
       const beachBlock=realm==='Sea Beach' && blocksCoast(x,z);

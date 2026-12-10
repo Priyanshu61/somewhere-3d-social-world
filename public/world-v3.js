@@ -16,6 +16,7 @@ import {diningMenus} from './cafe-menu.js?v=shared-dining';
 import {dressVillage} from './street-detail.js';
 import {attachAvatarDetails} from './avatar-detail.js';
 import {avatarPresets,clearAvatarPreset,showAvatarPreset} from './avatar-presets.js';
+import {bodyShapes,defaultAppearance,hairColors,hairStyles,outfitColors,pantColors,shoeColors,skinTones,topStyles,updateWardrobe} from './avatar-wardrobe.js';
 import {buildFrontiers} from './world-frontiers.js';
 import {onBoardwalk} from './coast.js';
 import {createTravel,flightCeiling} from './world-travel.js';
@@ -252,7 +253,10 @@ petals.count=petalIndex;centers.count=centerIndex;scene.add(petals,centers);
 vegetation.finish();
 vegetation.quality('balanced');
 for(const[x,z]of [[-23,-4],[23,-4],[-23,22],[23,22]]){cyl(.055,2.7,0x64775e,x,1.35,z);const umbrella=mesh(new T.ConeGeometry(1.5,.55,24),0xf3c36c,x,2.8,z);box(1.5,.1,1,wood,x,1,z);for(const a of [-1,1])box(.5,.5,.6,0x6fb9ac,x+a,.4,z,scene,.08);colliders.push({x,z,w:2.8,d:1.5})}
-const looks={outfit:{coral:0xe76f63,teal:0x329c9b,violet:0x9a79d6,gold:0xefb74d},skin:{light:0xf2cdb6,warm:0xd7a17a,deep:0x83523d}};
+const appearanceOptions={
+ preset:avatarPresets,body:Object.keys(bodyShapes),skin:Object.keys(skinTones),hair:hairStyles,hairColor:Object.keys(hairColors),
+ top:topStyles,outfit:Object.keys(outfitColors),pants:Object.keys(pantColors),shoes:Object.keys(shoeColors)
+};
 function avatar(color,{backpack=true,apron}={}) {
  const root=new T.Group(), g=new T.Group();
  root.add(g);
@@ -312,7 +316,7 @@ function avatar(color,{backpack=true,apron}={}) {
   limbs.push({leg,shin,arm,elbow});
  }
  root.userData={rig:g,head:headRig,limbs,eyes,mouth,smile,cloth,skin,hairMaterial,hairGroups,
-  appearance:{preset:'classic',outfit:'coral',skin:'warm',hair:'swept'},waveUntil:0,stride:0,idleOffset:Math.random()*6};
+  appearance:{...defaultAppearance},waveUntil:0,stride:0,idleOffset:Math.random()*6};
  attachAvatarDetails({box,sphere,mesh},root,{backpack,apron});
  if (backpack) {
   const classicModel=new T.Group();
@@ -325,24 +329,31 @@ function avatar(color,{backpack=true,apron}={}) {
 export const me=avatar(0xe76f63),friend=avatar(0x329c9b);me.position.set(-16,0,6.5);me.rotation.y=Math.PI;friend.visible=false;
 export function customize(value,actor=me) {
   if (!value || typeof value!=='object') return;
-  const {appearance,cloth,skin,hairGroups}=actor.userData;
-  if (Object.hasOwn(looks.outfit,value.outfit)) {
-    appearance.outfit=value.outfit;
-    cloth.color.setHex(looks.outfit[value.outfit]);
+  const state=actor.userData;
+  const {appearance,cloth,skin,hairGroups,classicModel,classicWardrobe}=state;
+  const previousPreset=appearance.preset;
+  let changed=false;
+  for (const [key,options] of Object.entries(appearanceOptions)) {
+    const option=options.includes(value[key]) ? value[key] : defaultAppearance[key];
+    if (appearance[key]===option) continue;
+    appearance[key]=option;
+    changed=true;
   }
-  if (Object.hasOwn(looks.skin,value.skin)) {
-    appearance.skin=value.skin;
-    skin.color.setHex(looks.skin[value.skin]);
-  }
-  if (Object.hasOwn(hairGroups,value.hair)) {
-    appearance.hair=value.hair;
-    for (const [key,hair] of Object.entries(hairGroups)) hair.visible=key===value.hair;
-  }
-  const preset=avatarPresets.includes(value.preset) ? value.preset : 'classic';
-  if (appearance.preset===preset) return;
-  appearance.preset=preset;
-  const applied=showAvatarPreset(actor,preset);
-  if (actor===me) return applied;
+  if (!changed) return;
+  const [width,depth]=bodyShapes[appearance.body];
+  classicModel?.scale.set(width,1,depth);
+  state.head.scale.set(1/width,1,1/depth);
+  const shade=appearance.top==='formal'?.55:appearance.top==='jacket'?.83:1;
+  cloth.color.setHex(outfitColors[appearance.outfit]).multiplyScalar(shade);
+  skin.color.setHex(skinTones[appearance.skin]);
+  state.hairMaterial.color.setHex(hairColors[appearance.hairColor]);
+  classicWardrobe?.pants.color.setHex(pantColors[appearance.pants]);
+  classicWardrobe?.shoes.color.setHex(shoeColors[appearance.shoes]);
+  for (const [key,hair] of Object.entries(hairGroups)) hair.visible=key===appearance.hair;
+  if (appearance.preset!==previousPreset) {
+    const applied=showAvatarPreset(actor,appearance.preset);
+    if (actor===me) return applied;
+  } else if (state.model) updateWardrobe(state.model,appearance);
 }
 export function previewAvatar(){yaw=me.rotation.y;pitch=.12;distance=3.5;immersive=false;snapCamera=true}
 export function wave(mine=true,id='friend'){const g=mine?me:remotes.get(id)?.avatar;if(g)g.userData.waveUntil=performance.now()+2500}
@@ -375,11 +386,13 @@ const landmarks=Object.fromEntries([
 ]);
 const waypoints={...destinations,...landmarks};
 for (const [id,place] of Object.entries(landmarks)) $('#destination').append(new Option(place.label,id));
+let portalTrip=Date.now();
 const travel=createTravel({scene,me,keys,frontiers,blocked,
-  land(position){
+  land(position,throughPortal=false){
     resetMotion();
     me.position.set(position.x,0,position.z);
     updateAtmosphereLocation(position.x,position.z);
+    if (throughPortal) portalTrip=Math.max(Date.now(),portalTrip+1);
   },
   look(angle){
     me.rotation.y=angle;
@@ -446,6 +459,8 @@ export function disconnect(id) {
         avatar.userData.cloth.dispose();
         avatar.userData.skin.dispose();
         avatar.userData.hairMaterial.dispose();
+        avatar.userData.classicWardrobe?.pants.dispose();
+        avatar.userData.classicWardrobe?.shoes.dispose();
       }
       remotes.delete(id);
     }
@@ -460,11 +475,13 @@ export function remoteMove(data,id='friend') {
   if (!data || ![data.x,data.z,data.r].every(Number.isFinite)) return;
   const realm=realmAt(data.x,data.z);
   if (!realm && (Math.abs(data.x)>61 || Math.abs(data.z)>61)) return;
-  const car=!realm && travel.validCar(data.car) ? data.car : null;
+  const car=travel.validCar(data.car) ? data.car : null;
   const jetpack=data.jetpack===true && !car;
-  const seat=!car && Number.isInteger(data.seat) && seats[data.seat] ? data.seat : null;
+  const seat=!realm && !car && Number.isInteger(data.seat) && seats[data.seat] ? data.seat : null;
   const y=!car && seat===null && Number.isFinite(data.y) ? T.MathUtils.clamp(data.y,0,jetpack?flightCeiling:1.25) : 0;
   let person=remotes.get(id);
+  const trip=Number.isSafeInteger(data.portalTrip) ? data.portalTrip : 0;
+  if (trip && person?.state?.portalTrip>trip) return;
   if (!person) {
     if (remotes.size>=9) return;
     const actor=[...remotes.values()].some(v=>v.avatar===friend) ? avatar(0x329c9b) : friend;
@@ -478,10 +495,12 @@ export function remoteMove(data,id='friend') {
   const steer=Number.isFinite(data.steer) ? T.MathUtils.clamp(data.steer,-1,1) : 0;
   const throttle=Number.isFinite(data.throttle) ? T.MathUtils.clamp(data.throttle,0,1) : 0;
   const pace=Number.isFinite(data.pace) ? T.MathUtils.clamp(data.pace,0,car?20:jetpack?13:6.4) : null;
-  if (person.state?.realm!==realm || Math.hypot(person.avatar.position.x-data.x,person.avatar.position.z-data.z)>38) {
+  if (person.state?.realm!==realm || (trip && person.state?.portalTrip!==trip) ||
+      Math.hypot(person.avatar.position.x-data.x,person.avatar.position.z-data.z)>38) {
     person.avatar.position.set(data.x,y,data.z);
+    person.avatar.rotation.y=data.r;
   }
-  person.state={...data,seat,y,pace,car,jetpack,realm,driveSpeed,steer,throttle};
+  person.state={...data,seat,y,pace,car,jetpack,realm,driveSpeed,steer,throttle,portalTrip:trip};
   customize(data.appearance,person.avatar);
   remote=remotes.values().next().value?.state||null;
 }
@@ -504,7 +523,7 @@ export function reset() {
 }
 
 export function getState() {
-  return {x:me.position.x,z:me.position.z,y:jumpHeight,r:me.rotation.y,pace,seat:seatId,car:travel.carId(),passenger:travel.passenger,...travel.motion(),jetpack:travel.jetpack,appearance:{...me.userData.appearance}};
+  return {x:me.position.x,z:me.position.z,y:jumpHeight,r:me.rotation.y,pace,seat:seatId,car:travel.carId(),passenger:travel.passenger,...travel.motion(),jetpack:travel.jetpack,portalTrip,appearance:{...me.userData.appearance}};
 }
 
 export function seatRequest(id,who='local') {
@@ -1031,7 +1050,7 @@ function frame(time) {
       const gate=realmReturnGate();
       if (gate) hint='Village gate · '+Math.round(Math.hypot(gate.x-me.position.x,gate.z-me.position.z))+' m';
     }
-    if (travel.driving) hint=Math.round(Math.abs(travel.speed)*3.6)+' km/h · WASD to drive · Space to brake · E to exit';
+    if (travel.driving) hint=Math.round(Math.abs(travel.speed)*3.6)+' km/h · WASD to drive · Space to brake · E · '+(action?.label || 'Exit car');
     else if (travel.passenger) hint='Passenger · E to get out when stopped';
     else if (action) hint='E · '+action.label;
     else if (travel.jetpack && !venue) hint='Space · Rise | Shift · Descend | WASD · Fly';
@@ -1056,7 +1075,7 @@ window.somewhereDiagnostics=()=>({
   peers:[...remotes].map(([id,person])=>({id,...person.state,meal:person.avatar.userData.meal?.style || null})),
   cinemaExpanded:immersive, goal, cafe:diningRooms.cafe.getState(),restaurant:diningRooms.restaurant.getState(),
   board:boardPieces.map(({cross,ring})=>cross.visible?'X':ring.visible?'O':null),seatCount:seats.length, venue:currentVenue(),
-  realm:activeRealm, travel:{cars:travel.parked(),jetpack:frontiers.jetpack,portals:frontiers.portals.map(({name,x,z,target,return:back})=>({name,x,z,target,return:back}))},
+  realm:activeRealm, travel:{cars:travel.parked(),jetpack:frontiers.jetpack,portals:frontiers.portals.map(({name,x,z,target,vehicleTarget,return:back})=>({name,x,z,target,vehicleTarget,return:back}))},
   seats:seats.map(seat=>({...seat})), blocked:blocked(me.position.x,me.position.z),
   screenVideo:screen.material.map?.isVideoTexture===true, movieRendering, drawCalls:renderer.info.render.calls
 });

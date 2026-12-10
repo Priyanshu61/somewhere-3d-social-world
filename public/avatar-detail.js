@@ -149,6 +149,9 @@ function facialDetails({sphere},data) {
 }
 
 function clothingDetails({box,mesh},data,{backpack,apron}) {
+  const pantsMaterial=backpack ? durableCloth.clone() : durableCloth;
+  const shoesMaterial=backpack ? shoeUpper.clone() : shoeUpper;
+  if (backpack) data.classicWardrobe={pants:pantsMaterial,shoes:shoesMaterial};
   const {cloth,limbs,rig} = data;
   cloth.bumpMap = weave;
   cloth.bumpScale = .012;
@@ -200,17 +203,17 @@ function clothingDetails({box,mesh},data,{backpack,apron}) {
     const shoulder = directMesh(arm,node=>node.material===cloth);
     const hand = directMesh(elbow,node=>node.material===data.skin);
     if (thigh) {
-      thigh.material = durableCloth;
+      thigh.material = pantsMaterial;
       replaceShape(thigh,[[-.242,.028,.032],[-.223,.078,.083],[-.14,.092,.097],[-.03,.104,.113],[.151,.112,.114],[.223,.09,.083],[.235,.013,.014]]);
     }
     if (calf) {
-      calf.material = durableCloth;
+      calf.material = pantsMaterial;
       replaceShape(calf,[[-.201,.024,.03],[-.186,.066,.072],[-.104,.074,.084],[.013,.088,.095],[.119,.089,.09],[.216,.079,.075],[.229,.013,.012]]);
     }
     if (heel && shoe) {
       heel.material = outsole;
       heel.scale.set(.85,.88,.92);
-      shoe.material = shoeUpper;
+      shoe.material = shoesMaterial;
       shoe.scale.set(.88,.91,.92);
       shoe.rotation.y = side*.06;
       const tongue = box(.086,.028,.126,stitching,0,-.364,.081,shin,.013);
