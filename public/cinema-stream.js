@@ -20,7 +20,7 @@ const validId = value => typeof value==='string' && /^[0-9a-f-]{36}$/.test(value
 export const canBroadcastMovie = video => typeof RTCPeerConnection==='function' &&
   typeof (video.captureStream || video.mozCaptureStream)==='function';
 
-export function createCinemaStream({client,video,inCinema,showStream,detachStream,onFirstFrame,onStatus,onTimeout}) {
+export function createCinemaStream({client,video,inCinema,showStream,detachStream,onFirstFrame,onStatus,onTimeout,onStart}) {
   const panel = document.createElement('section');
   panel.id = 'cinemaLive';
   panel.className = 'venue-menu';
@@ -301,7 +301,11 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     peer.frameTimer = setInterval(()=>checkFrames(peer),1000);
     if (!await send(peer,'watch',{recovery:retry})) fail(peer);
   }
-  button.onclick = ()=>viewer ? leave() : startWatching();
+  button.onclick = ()=>{
+    if (viewer) return leave();
+    onStart?.();
+    startWatching();
+  };
 
   function setTracks(peer) {
     peer.trackQueue = (peer.trackQueue || Promise.resolve()).then(async()=>{

@@ -150,7 +150,7 @@ function updatePicker() {
   panel.hidden = !venue;
   heading.textContent = venue === 'cinema' ? 'Play a movie from your device' : 'Play music from your device';
   help.textContent = venue === 'cinema' ?
-    'Movies up to 10 GB. The host selects a file, then friends can choose Watch live.' :
+    'Movies up to 10 GB. Choose a file to share it in original quality.' :
     'Audio files up to 50 MB. Friends can receive the file here.';
   input.accept = venue === 'cinema' ? movieFiles : audioFiles;
   label.textContent = matching ? 'Choose your copy of ' + offer.name :
@@ -224,6 +224,10 @@ input.addEventListener('cancel', () => status.textContent = 'No file selected. Y
 export function resolveMedia(url) {
   if (!url?.startsWith('file:')) return url;
   return selectedFile?.id === url.slice(5) ? selectedFile.url : null;
+}
+
+export function getOriginalMovie(id) {
+  return source && source.id===id && source.mime.startsWith('video/') ? source : null;
 }
 export function sharedURL(url) {
   return source && selectedFile?.url === url ? 'file:' + source.id : url;
@@ -322,7 +326,7 @@ async function selectFile(file) {
     const url = saveFile(id, blob);
     updatePicker();
     announce();
-    status.textContent = localCopy ? 'Movie ready. Friends can choose Watch live, or use their own copy as a fallback.' :
+    status.textContent = video ? 'Movie ready. Friends can watch in original quality from Activities.' :
       'File ready. Friends can receive it from Activities.';
     window.dispatchEvent(new CustomEvent('local-media-ready', {detail:{id, url, kind:video ? 'video' : 'audio', title:name}}));
   } catch {

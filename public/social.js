@@ -2,8 +2,9 @@ import {createGameSounds} from './game-sounds.js?v=soft-steps';
 import {createNpcDialogue} from './npc-dialogue.js';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
-import {resolveMedia,sharedURL,clearFileOffer} from './local-media.js?v=buffer-graphics';
-import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-recovery';
+import {resolveMedia,sharedURL,clearFileOffer,getOriginalMovie} from './local-media.js?v=original-movie';
+import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=original-movie';
+import {createCinemaOriginal,originalMovie} from './cinema-original.js';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
@@ -406,14 +407,64 @@ function togglePlaybackControls() {
 }
 $('#view').onclick=world.reset;$('#wave').onclick=()=>{world.speech('👋 Hello!');world.wave();send({type:'wave'})};$('#maptoggle').onclick=()=>togglePanel('map');$('#chattoggle').onclick=()=>togglePanel('chat');$('#playertoggle').onclick=togglePlaybackControls;$('#mediatoggle').onclick=openMenu;$('#closemedia').onclick=()=>{$('#activity').hidden=true;document.activeElement.blur()};$('#quality').onchange=e=>world.quality(e.target.value);$('#screenview').onclick=()=>{world.watch();$('#activity').hidden=true};$('#cinemaMax').onclick=()=>{world.watch();document.activeElement.blur()};
 let pendingMedia=null, appliedMedia=null, guestAudio=true, lastHardSync=0, seekRevision=0, wantsTap=false;
-let candidateLiveId=null;
+let candidateLiveId=null, hostWaiting=false, pendingOriginal=null;
 const cinemaStream = createCinemaStream({
   client, video:media, inCinema:()=>world.mediaVenue()==='cinema',
   showStream, detachStream,
   onFirstFrame:()=>{$('#activity').hidden = true;},
   onStatus:message=>{$('#playbackstatus').textContent = message;},
+  onStart:()=>cinemaOriginal.leave(),
   onTimeout:message=>{
     $('#playbackstatus').textContent = message;
+    if (world.mediaVenue()==='cinema') openMenu();
+    toast(message);
+  }
+});
+
+const cinemaOriginal=createCinemaOriginal({
+  client,video:media,inCinema:()=>world.mediaVenue()==='cinema',
+  getSource:id=>currentMedia?.original?.id===id ? getOriginalMovie(id) : null,
+  onStart:()=>cinemaStream.leave(),
+  attach(url){
+    currentMedia={url,kind:'video',title:titleForMovie(pendingMedia),originalViewer:true};
+    media.pause();
+    media.preload='auto';
+    media.muted=!guestAudio;
+    wantsTap=false;
+    world.clearVideoTexture();
+    $('#nowplaying').textContent=currentMedia.title;
+    $('#playbackstatus').textContent='Preparing original-quality playback…';
+    media.src=url;
+    media.load();
+    window.dispatchEvent(new Event('media-selected'));
+  },
+  detach(url){
+    if (!url || media.src!==url) return;
+    currentMedia=appliedMedia=null;
+    media.pause();
+    media.preload='metadata';
+    media.removeAttribute('src');
+    media.load();
+    world.clearVideoTexture();
+    $('#playbackstatus').textContent='Open Activities to watch again';
+  },
+  play(){
+    if (!media.paused || wantsTap) return;
+    const source=media.src;
+    media.play().catch(error=>{
+      if (media.src!==source || !cinemaOriginal.watching || error.name!=='NotAllowedError') return;
+      guestAudio=false;
+      media.muted=true;
+      $('#playpause').textContent='Enable audio';
+      media.play().catch(()=>{wantsTap=true;});
+    });
+  },
+  onReady(){
+    $('#activity').hidden=true;
+    $('#playbackstatus').textContent='Original-quality movie ready';
+  },
+  onFailure(message){
+    $('#playbackstatus').textContent=message;
     if (world.mediaVenue()==='cinema') openMenu();
     toast(message);
   }
@@ -472,7 +523,10 @@ function updateMediaVenue() {
   if (venue==='park') showParkSelection();
   if (previousVenue==='games') gameHouse.exit();
   previousVenue = venue;
-  if (venue!=='cinema') cinemaStream.leave();
+  if (venue!=='cinema') {
+    cinemaStream.leave();
+    cinemaOriginal.leaveCinema();
+  }
   document.body.dataset.mediaVenue = world.mediaVenue() || '';
   window.dispatchEvent(new Event('media-venue-change'));
   if (!$('#activity').hidden) openMenu();
@@ -498,6 +552,9 @@ function allowedURL(value) {
 function resetMedia() {
   pendingMedia = appliedMedia = currentMedia = null;
   candidateLiveId = null;
+  pendingOriginal=null;
+  hostWaiting=false;
+  cinemaOriginal.setOffer(null);
   guestAudio = true;
   wantsTap = false;
   media.muted = false;
@@ -515,9 +572,14 @@ function loadMedia(url, kind='video', title='Shared media', fileId=null) {
   if (guest) return toast('The room host chooses shared media.');
   if (!allowedURL(url)) return toast('Use a secure, direct media URL.');
   if (!fileId) clearFileOffer();
+  const file=kind==='video' ? getOriginalMovie(fileId) : null;
+  pendingOriginal=file && typeof RTCPeerConnection==='function' ?
+    originalMovie(file,'file:'+fileId) : null;
+  hostWaiting=false;
+  cinemaOriginal.setOffer(null);
   candidateLiveId = kind==='video' && fileId && canBroadcastMovie(media) ? fileId : null;
   cinemaStream.setHostMovie(null);
-  if (kind==='video' && fileId && !candidateLiveId) toast('To stream this movie to friends, open Somewhere in Chrome or Edge.');
+  if (file && !pendingOriginal) toast('To share this movie with friends, open Somewhere in Chrome or Edge.');
   window.dispatchEvent(new Event('media-selected'));
   currentMedia = {url:new URL(url,location.href).href, kind, title, liveId:null};
   world.clearVideoTexture();
@@ -537,7 +599,7 @@ function loadMedia(url, kind='video', title='Shared media', fileId=null) {
 function sendSnapshot() {
   if (guest || !currentMedia || !client.connected) return;
   const playback = media.ended ? 'ended' : media.seeking ? 'seeking' :
-    media.paused ? 'paused' : media.readyState<2 ? 'buffering' : 'playing';
+    media.paused ? 'paused' : hostWaiting || media.readyState<3 ? 'buffering' : 'playing';
   send({type:'media-state', ...currentMedia, url:sharedURL(currentMedia.url), time:media.currentTime,
     playback, paused:media.paused, loop:media.loop, seek:seekRevision, revision:++mediaRevision, session:mediaSession});
 }
@@ -550,6 +612,9 @@ function receiveMedia(data) {
   pendingMedia = data;
   const playback = ['paused','playing','seeking','buffering','ended'].includes(data.playback) ?
     data.playback : data.paused ? 'paused' : 'playing';
+  data.playback=playback;
+  cinemaOriginal.setOffer(data.kind==='video' ? originalMovie(data.original,data.url) : null);
+  cinemaOriginal.sync(data);
   cinemaStream.setOffer(data.kind==='video' && typeof data.liveId==='string' && data.url==='file:'+data.liveId &&
     /^[0-9a-f-]{36}$/.test(data.liveId) ? data.liveId : null,
     titleForMovie(data),playback);
@@ -571,6 +636,7 @@ function applyMedia() {
     return;
   }
   if (cinemaStream.watching) return;
+  if (cinemaOriginal.watching) return;
   if (!url) {
     // Stop the old soundtrack while the guest selects or receives the new file.
     if (currentMedia) {
@@ -581,7 +647,8 @@ function applyMedia() {
       world.clearVideoTexture();
     }
     $('#nowplaying').textContent = title;
-    $('#playbackstatus').textContent = data.liveId ? 'Open Activities and choose Watch live' : 'Open Activities to load the shared file';
+    $('#playbackstatus').textContent = data.original ? 'Open Activities to watch in original quality' :
+      data.liveId ? 'Open Activities and choose Watch live' : 'Open Activities to load the shared file';
     return;
   }
   if (media.src !== url) {
@@ -603,7 +670,8 @@ function applyMedia() {
   if (Number.isFinite(media.duration) && media.duration > 0) {
     target = media.loop ? target % media.duration : Math.min(target, media.duration);
   }
-  const drift = Math.abs(target-media.currentTime);
+  let drift = Math.abs(target-media.currentTime);
+  if (media.loop && Number.isFinite(media.duration) && media.duration>0) drift=Math.min(drift,media.duration-drift);
   if (!appliedMedia || appliedMedia.session !== data.session || appliedMedia.paused !== data.paused ||
       appliedMedia.seek !== data.seek || (data.paused && drift>.15) ||
       (drift>2.5 && performance.now()-lastHardSync > 10_000)) {
@@ -643,20 +711,26 @@ function projectMovie() {
 }
 media.addEventListener('loadeddata',projectMovie);
 media.addEventListener('loadeddata',()=>{
-  if (guest || !candidateLiveId || !currentMedia || !media.videoWidth || media.currentSrc!==currentMedia.url) return;
+  if (guest || !currentMedia || !media.videoWidth || media.currentSrc!==currentMedia.url) return;
   currentMedia.liveId = candidateLiveId;
+  currentMedia.original=pendingOriginal;
   cinemaStream.setHostMovie(candidateLiveId);
+  cinemaOriginal.setOffer(pendingOriginal);
   sendSnapshot();
 });
 media.addEventListener('resize',projectMovie);
 window.addEventListener('local-media-ready',e=>loadMedia(e.detail.url,e.detail.kind,e.detail.title,e.detail.id));
-window.addEventListener('local-movie-buffer-start',()=>cinemaStream.leave());
+window.addEventListener('local-movie-buffer-start',()=>{
+  cinemaStream.leave();
+  cinemaOriginal.leave();
+});
 window.addEventListener('local-media-removed',e=>{
   if (pendingMedia?.url==='file:'+e.detail.id) applyMedia();
 });
 window.addEventListener('local-media-received',e=>{
   if (pendingMedia?.url === 'file:' + e.detail.id) {
     cinemaStream.leave();
+    cinemaOriginal.leave();
     applyMedia();
   }
 });
@@ -664,7 +738,9 @@ media.addEventListener('play',()=>{
   if (!currentMedia || !inMediaHall(currentMedia.kind)) media.pause();
   else sendSnapshot();
 });
-for (const event of ['pause','ended','seeked','waiting','playing']) media.addEventListener(event,sendSnapshot);
+for (const event of ['pause','ended','seeked']) media.addEventListener(event,sendSnapshot);
+media.addEventListener('waiting',()=>{hostWaiting=true;sendSnapshot();});
+media.addEventListener('playing',()=>{hostWaiting=false;sendSnapshot();});
 media.addEventListener('seeking',()=>{
   if (!guest && currentMedia) {
     seekRevision++;
@@ -673,14 +749,15 @@ media.addEventListener('seeking',()=>{
 });
 setInterval(sendSnapshot,2000);
 media.onwaiting=()=>{
-  if (!cinemaStream.watching) $('#playbackstatus').textContent='Buffering…';
+  if (!cinemaStream.watching) $('#playbackstatus').textContent=currentMedia?.originalViewer ?
+    'Refilling the original-quality buffer…' : 'Buffering…';
 };
 media.onplaying=()=>{
   if (!cinemaStream.watching) $('#playbackstatus').textContent=currentMedia?.kind==='audio' ?
-    'Music playing · together' : 'Playing on the theater screen';
+    'Music playing · together' : currentMedia?.originalViewer ? 'Playing in original quality' : 'Playing on the theater screen';
 };
 media.onpause=()=>{
-  if(currentMedia && !cinemaStream.watching)$('#playbackstatus').textContent=inMediaHall(currentMedia.kind)?'Paused':hallMessage(currentMedia.kind);
+  if(currentMedia && !cinemaStream.watching && !currentMedia.originalViewer)$('#playbackstatus').textContent=inMediaHall(currentMedia.kind)?'Paused':hallMessage(currentMedia.kind);
 };
 media.onerror=()=>{
   if (!currentMedia) return;
