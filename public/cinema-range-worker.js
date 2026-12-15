@@ -1,6 +1,6 @@
 const originalPath = /^\/__cinema_original\/([a-f0-9]{32})$/;
-const blockSize = 1024 * 1024;
-const replyTimeout = 25_000;
+const blockSize = 256 * 1024;
+const replyTimeout = 40_000;
 
 self.addEventListener('install', event => event.waitUntil(self.skipWaiting()));
 self.addEventListener('activate', event => event.waitUntil(self.clients.claim()));
@@ -52,6 +52,7 @@ function connect(client, token, signal) {
     if (data?.type==='error') reject(Error(data.message || 'Could not read movie data.'));
     else resolve(data);
   };
+  port1.onmessageerror = () => close(Error('The movie range response could not be read.'));
 
   function exchange(send) {
     return new Promise((resolve,reject) => {

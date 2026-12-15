@@ -1,40 +1,43 @@
-import {createOriginalMoviePeer} from './cinema-original-peer.js';
-import {openMovieRangeSource,prepareMovieRangeWorker} from './cinema-range-source.js';
+import {createOriginalMoviePeer} from './cinema-original-peer.js?v=cinema-relay';
+import {openMovieRangeSource,prepareMovieRangeWorker} from './cinema-range-source.js?v=cinema-relay';
+import {createMovieRelay} from './cinema-relay-client.js';
 
 const maxMovieBytes = 10_000_000_000;
-const initialBuffer = 6;
-const recoveryBuffer = 4;
-const streamingTimeout = 35_000;
+const streamingTimeout = 40_000;
 
 export function originalMovie(movie,sharedUrl) {
   if (typeof movie?.id!=='string' || !/^[\da-f-]{36}$/.test(movie.id) ||
       sharedUrl!=='file:'+movie.id || !Number.isSafeInteger(movie.size) ||
       movie.size<1 || movie.size>maxMovieBytes ||
       typeof movie.mime!=='string' || !/^video\/[a-z0-9][a-z0-9.+-]{0,49}$/i.test(movie.mime)) return null;
-  return {id:movie.id,size:movie.size,mime:movie.mime};
+  return {id:movie.id,size:movie.size,mime:movie.mime,relay:movie.relay===true};
 }
 
-function bufferAhead(video) {
-  const time=video.currentTime, buffered=video.buffered;
+function bufferAhead(video,time=video.currentTime) {
+  const buffered=video.buffered;
   for (let i=0;i<buffered.length;i++) {
     if (buffered.start(i)<=time+.06 && buffered.end(i)>time) return buffered.end(i)-time;
   }
   return 0;
 }
 
-export function createCinemaOriginal({client,video,inCinema,getSource,attach,detach,play,onStart,onReady,onFailure}) {
+export function createCinemaOriginal({client,video,inCinema,getSource,attach,detach,play,onStart,onReady,onFailure,onSlow,onStatus}) {
   const panel=document.createElement('section');
   panel.id='cinemaOriginal';
   panel.className='venue-menu';
   panel.hidden=true;
-  panel.innerHTML='<h3>Original-quality movie</h3><p role="status"></p><button type="button" id="watchOriginal" class="primary">Watch in original quality</button>';
+  panel.innerHTML=`<h3>Original-quality movie</h3><p role="status"></p>
+    <button type="button" id="watchOriginal" class="primary">Watch in original quality</button>
+    <label hidden><input type="checkbox" id="cinemaAutoLive" checked> Switch to Watch live if needed (may lower quality)</label>`;
   document.querySelector('#filmsection').prepend(panel);
   const button=panel.querySelector('button');
   const status=panel.querySelector('p');
-  const supportsPlayback=Boolean(navigator.serviceWorker) && typeof RTCPeerConnection==='function';
+  const adaptive=panel.querySelector('input');
+  const supportsPlayback=Boolean(navigator.serviceWorker);
+  const relay=createMovieRelay({client,inCinema,getSource});
   const connection=createOriginalMoviePeer({
     client,inCinema,getSource,
-    onDisconnect:()=>fail('The connection to the host was interrupted. Try watching again.')
+    onDisconnect:()=>fail('The connection to the host was interrupted. Try watching again.',true)
   });
   let offer=null, watching=null, snapshot=null, snapshotAt=0, note='';
 
@@ -44,10 +47,13 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   function render() {
     panel.hidden=!offer || !supportsPlayback;
     button.hidden=Boolean(isHost());
-    button.textContent=watching?'Stop original-quality playback':'Watch in original quality';
-    status.textContent=note || (isHost() ?
-      'Guests can watch the original movie while you keep this tab open.' :
-      'Playback starts after a short buffer. Picture and sound come from the original file.');
+    const label=watching?'Stop original-quality playback':'Watch in original quality';
+    if (button.textContent!==label) button.textContent=label;
+    const text=note || (isHost() ?
+      'Keep this tab open. Viewers share an encrypted stream from your device.' :
+      'Start after a short buffer with the original picture and sound.');
+    if (status.textContent!==text) status.textContent=text;
+    if (watching) onStatus(text);
   }
 
   function leave(message='') {
@@ -64,9 +70,20 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     render();
   }
 
-  function fail(message) {
+  function switchToLive() {
+    if (!watching || !adaptive.checked || adaptive.parentElement.hidden || !inCinema()) return false;
+    // Try only once per viewing. A browser blocked from WebRTC can continue
+    // receiving original bytes without a cycle of connection attempts.
+    if (watching.triedLive) return false;
+    watching.triedLive=true;
+    return onSlow(watching.abort.signal);
+  }
+
+  function fail(message,allowLive=false) {
     if (!watching) return;
+    const tryLive=allowLive && adaptive.checked && !adaptive.parentElement.hidden && inCinema();
     leave(message);
+    if (tryLive && onSlow(null)) return;
     onFailure(message);
   }
 
@@ -74,6 +91,7 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     if (offer?.id===movie?.id) return;
     leave();
     connection.closeHost();
+    relay.closeHost();
     offer=movie;
     snapshot=null;
     render();
@@ -83,37 +101,50 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     const state=watching, data=snapshot;
     if (!state || !selected() || !data || !inCinema()) return;
     const now=performance.now();
+    const hostHolding=data.paused || data.playback!=='playing';
+    if (hostHolding) {
+      video.pause();
+      state.startedAt=now;
+    }
+    if (state.buffering && now-state.startedAt>(state.stalls?5000:10_000) && switchToLive()) return;
     if (video.readyState<1) {
-      if (now-state.startedAt>streamingTimeout) fail('The movie data has not arrived. Try again or ask the host for an MP4 or WebM file.');
+      if (now-state.lastProgress>streamingTimeout) fail('The movie data has not arrived. Try an MP4 or WebM file.',true);
       return;
     }
-    const duration=video.duration;
-    const loop=Boolean(data.loop);
-    video.loop=loop;
-    const target=Number.isFinite(duration) && duration>0 ?
-      loop ? data.time%duration : Math.min(data.time,duration) : data.time;
+    const duration=Number.isFinite(video.duration) && video.duration>0 ? video.duration : Infinity;
+    const loop=video.loop=Boolean(data.loop);
+    const elapsed=hostHolding ? 0 : Math.min(2.5,(now-snapshotAt)/1000);
+    const time=Math.max(0,data.time+elapsed);
+    const target=loop ? time%duration : Math.min(time,duration);
     const seekChanged=state.seek!==data.seek || state.session!==data.session;
     if (seekChanged && data.playback!=='seeking') {
       state.seek=data.seek;
       state.session=data.session;
       state.buffering=true;
       state.startedAt=now;
-      state.bufferTarget=initialBuffer;
+      state.lastProgress=now;
+      state.maxAhead=0;
+      video.pause();
       if (Math.abs(video.currentTime-target)>.15) video.currentTime=target;
     }
-
-    const hostHolding=data.paused || data.playback==='seeking' || data.playback==='buffering';
-    if (hostHolding) video.pause();
     if (video.seeking) {
-      if (now-state.startedAt>streamingTimeout) fail('The host connection took too long to load this part. Try watching again.');
+      if (now-state.lastProgress>streamingTimeout) fail('This part of the movie took too long to load.',true);
       return;
     }
 
     const ahead=bufferAhead(video);
-    const remaining=Number.isFinite(duration) ? Math.max(0,duration-video.currentTime) : Infinity;
-    const required=Math.min(state.bufferTarget,remaining);
-    const ready=video.readyState>=3 && (ahead>=required-.15 || (video.readyState>=4 && ahead>=1.5));
-    if (ready || (video.readyState>=2 && remaining<.1)) {
+    const remaining=Math.max(0,duration-video.currentTime);
+    // A fast transfer needs little startup delay. Give marginal links more
+    // headroom, especially after a stall. Some browsers cap preload while paused.
+    const speed=state.speed*duration/state.movie.size;
+    const goal=state.stalls ? 9 : speed>2 ? 3 : speed>1.25 ? 5 : 7;
+    const required=Math.min(goal,remaining);
+    if (ahead>state.maxAhead+.03) {
+      state.maxAhead=ahead;
+      state.grewAt=now;
+    }
+    const capped=video.readyState>=4 && ahead>=1.5 && now-state.grewAt>1800;
+    if ((video.readyState>=3 && (ahead>=required-.15 || capped)) || (video.readyState>=2 && remaining<.1)) {
       state.buffering=false;
       if (!state.ready) {
         state.ready=true;
@@ -121,56 +152,109 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
       }
     }
     if (hostHolding) {
+      if (data.paused && data.playback!=='seeking' && Math.abs(video.currentTime-target)>.3 &&
+          bufferAhead(video,target)>.05) video.currentTime=target;
       note=data.playback==='seeking'?'The host is seeking…':data.playback==='buffering'?'The host’s movie is loading…':
         data.playback==='ended'?'The movie has ended.':'The host paused the movie.';
     } else if (state.buffering) {
       video.pause();
-      note='Preparing '+Math.ceil(Math.min(ahead,required))+' / '+Math.ceil(required)+' seconds ahead…';
-      if (now-state.startedAt>streamingTimeout) {
-        fail('The connection can’t buffer the original movie fast enough. Try again, use Watch live, or choose your own copy.');
+      note='Preparing '+Math.floor(Math.min(ahead,required))+' / '+Math.ceil(required)+' seconds ahead…';
+      if (now-state.lastProgress>streamingTimeout) {
+        fail('Original quality is taking too long. Try Watch live or choose your own copy.');
         return;
       }
-    } else if (!video.ended) {
-      // Catch up only within bytes the guest has already buffered. Seeking into
-      // missing data to correct ordinary drift can cause another stall.
-      if (state.needsAlignment && !loop) {
-        const hostTime=target+Math.min(2.5,(now-snapshotAt)/1000);
-        const difference=hostTime-video.currentTime;
-        if (difference>.65 && difference<Math.min(ahead-3,remaining-.25)) video.currentTime=hostTime;
-        state.needsAlignment=false;
+    } else {
+      // Retry alignment on later progress ticks when the target is not buffered
+      // yet. Never seek into missing bytes to make up routine network jitter.
+      let drift=target-video.currentTime;
+      if (loop && Math.abs(drift)>duration/2) drift-=Math.sign(drift)*duration;
+      const reserve=Math.min(2.5,duration-target);
+      if (Math.abs(drift)>.65 && now-state.alignedAt>2000 && target<duration &&
+          bufferAhead(video,target)>=reserve-.05) {
+        video.currentTime=target;
+        state.alignedAt=now;
       }
-      note='Playing in original quality';
-      play();
+      // When throughput remains below the movie bitrate, switch before
+      // repeated underflows. A transient dip with plenty of data is harmless.
+      if (remaining>6 && ahead<2 && speed>0 && speed<.93 && now-state.startedAt>6000 &&
+          now-state.lastProgress<3000 && switchToLive()) return;
+      note='Original quality · '+state.route+' · '+Math.floor(ahead)+'s buffered';
+      if (!video.ended) play();
     }
     render();
+  }
+
+  async function openTransport(state) {
+    const {movie,abort}=state;
+    let socket,peer;
+    function direct() {
+      if (!peer) {
+        state.route='Direct';
+        peer=connection.connect(movie.id,abort.signal);
+      }
+      return peer;
+    }
+    if (movie.relay) {
+      try {
+        socket=await relay.connect(movie,abort.signal);
+        state.route='Room relay';
+      } catch {
+        if (abort.signal.aborted) throw abort.signal.reason;
+      }
+    }
+    if (!socket) await direct();
+    return async (start,end,signal)=>{
+      let bytes;
+      if (socket) {
+        const current=socket;
+        try {
+          bytes=await current.read(start,end,signal);
+        } catch (error) {
+          if (signal.aborted || abort.signal.aborted) throw error;
+          socket=null;
+          current.close();
+        }
+      }
+      // Reuse one direct channel on relay failure, retaining the video URL,
+      // already buffered data and playhead for all simultaneous range reads.
+      if (!bytes) bytes=await (await direct()).read(start,end,signal);
+      const now=performance.now();
+      state.lastProgress=now;
+      state.received+=bytes.length;
+      const elapsed=now-state.sampleAt;
+      if (elapsed>=1200) {
+        const rate=state.received*1000/elapsed;
+        state.speed=state.speed ? .6*state.speed+.4*rate : rate;
+        state.received=0;
+        state.sampleAt=now;
+      }
+      return bytes;
+    };
   }
 
   async function start() {
     if (!offer || !inCinema() || !client.connected || isHost()) return;
     onStart();
     const state=watching={
-      movie:offer,abort:new AbortController(),buffering:true,bufferTarget:initialBuffer,needsAlignment:true
+      movie:offer,abort:new AbortController(),buffering:true,alignedAt:-Infinity,
+      stalls:0,speed:0,received:0,maxAhead:0
     };
     note='Connecting to the host…';
     render();
     try {
-      await prepareMovieRangeWorker();
-      if (watching!==state) return;
-      const peer=await connection.connect(state.movie.id,state.abort.signal);
+      const [,read]=await Promise.all([prepareMovieRangeWorker(),openTransport(state)]);
       if (watching!==state) return;
       const {size,mime}=state.movie;
-      const source=await openMovieRangeSource({
-        size,mime,read:(start,end,signal)=>peer.read(start,end,signal)
-      });
+      const source=await openMovieRangeSource({size,mime,read,concurrency:state.route==='Direct'?4:8});
       if (watching!==state) return source.close();
       state.source=source;
-      state.startedAt=performance.now();
-      state.timer=setInterval(checkBuffer,300);
+      state.startedAt=state.lastProgress=state.sampleAt=performance.now();
+      state.timer=setInterval(checkBuffer,250);
       note='Reading the original movie…';
       attach(source.url);
       render();
     } catch {
-      if (watching===state) fail('Couldn’t open the original movie from the host. Try again or choose Watch live.');
+      if (watching===state) fail('Couldn’t open the original movie from the host. Try again or choose Watch live.',true);
     }
   }
 
@@ -178,14 +262,14 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   video.addEventListener('waiting',()=>{
     if (!selected() || watching.buffering || video.seeking || video.paused) return;
     watching.buffering=true;
-    watching.bufferTarget=recoveryBuffer;
-    watching.startedAt=performance.now();
-    watching.needsAlignment=true;
+    watching.stalls++;
+    watching.maxAhead=0;
+    watching.startedAt=watching.lastProgress=performance.now();
     checkBuffer();
   });
   for (const event of ['loadedmetadata','canplay','progress','seeked']) video.addEventListener(event,checkBuffer);
   video.addEventListener('error',()=>{
-    if (selected()) fail('This browser couldn’t play the original movie. Try Watch live or ask for an H.264 MP4 or WebM file.');
+    if (selected()) fail('This browser couldn’t play the original movie. Try Watch live or ask for an H.264 MP4 or WebM file.',true);
   });
   for (const event of ['room-left','room-ready','pagehide']) window.addEventListener(event,()=>setOffer(null));
   window.addEventListener('room-disconnected',()=>leave());
@@ -195,8 +279,10 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     leaveCinema(){
       leave();
       connection.closeHost();
+      relay.closeHost();
     },
     sync(data){
+      adaptive.parentElement.hidden=isHost() || !data.liveId || typeof RTCPeerConnection!=='function';
       snapshot=data;
       snapshotAt=performance.now();
       checkBuffer();

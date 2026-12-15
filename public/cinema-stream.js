@@ -4,11 +4,14 @@ const movieProfiles = [
   {height:240, width:426, bitrate:220_000},
   {height:360, width:640, bitrate:480_000},
   {height:480, width:854, bitrate:850_000},
-  {height:720, width:1280, bitrate:1_550_000}
+  {height:720, width:1280, bitrate:1_550_000},
+  {height:1080, width:1920, bitrate:3_000_000}
 ];
 const startProfile = 1;
+const audioReserve = 75_000;
+const sampleInterval = 750;
 const connectTimeout = 12_000;
-const frameTimeout = 10_000;
+const frameTimeout = 6_000;
 const sourceTimeout = 20_000;
 const holdMessages = {
   paused:'The host paused the movie.',
@@ -50,6 +53,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
   }
 
   function close(peer) {
+    peer.handoff?.removeEventListener('abort',peer.cancelHandoff);
     clearTimeout(peer.timer);
     clearTimeout(peer.qualityTimer);
     clearInterval(peer.frameTimer);
@@ -129,6 +133,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
 
   function fail(peer) {
     if (viewer===peer) {
+      if (peer.handoff) return leave(true,'Direct streaming is unavailable. Continuing in original quality.');
       if (!peer.retry && inCinema() && client.connected && offer?.id===peer.movie) {
         leave();
         startWatching(true);
@@ -211,26 +216,50 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     try {
       if (video.paused || video.seeking || video.readyState<3) {
         peer.pressure = peer.headroom = 0;
+        peer.previous = null;
+        // captureStream can continue encoding a frozen image indefinitely.
+        // Give the final frame one full interval, including after a paused seek.
+        if (video.paused && !video.seeking && peer.senders.video.track) {
+          if (peer.holding) await setTracks(peer,true);
+          peer.holding = true;
+        }
         return;
       }
       const reports = await peer.pc.getStats();
       const outbound = [...reports.values()].find(report=>report.type==='outbound-rtp' && report.kind==='video');
-      const pair = reports.get(reports.get(outbound?.transportId)?.selectedCandidatePairId);
+      if (!outbound || hostPeers.get(peer.id)!==peer) return;
+      const pair = reports.get(reports.get(outbound.transportId)?.selectedCandidatePairId);
+      const remote = reports.get(outbound.remoteId);
       const available = pair?.availableOutgoingBitrate;
       const estimated = Number.isFinite(available) && available>0;
       const current = movieProfiles[peer.profile];
       const next = movieProfiles[peer.profile+1];
-      const limited = outbound?.qualityLimitationReason;
-      const busy = limited==='cpu' || (estimated ? available<current.bitrate+75_000 : limited==='bandwidth');
+      // Measure actual queues and loss. Chrome can report "bandwidth" simply
+      // because this sender is capped, even on an otherwise idle connection.
+      const previous = peer.previous;
+      peer.previous = outbound;
+      const packets = previous?.id===outbound.id ? outbound.packetsSent-previous.packetsSent : 0;
+      const queue = packets>0 ? (outbound.totalPacketSendDelay-previous.totalPacketSendDelay)/packets : 0;
+      const loss = remote && remote.timestamp!==peer.lastFeedback ? remote.fractionLost : 0;
+      peer.lastFeedback = remote?.timestamp;
+      const busy = outbound.qualityLimitationReason==='cpu' || queue>.055 || loss>.04 ||
+        (estimated && available<current.bitrate*.9+audioReserve);
       peer.pressure = busy ? peer.pressure+1 : 0;
-      const healthy = !busy && limited!=='bandwidth' && estimated && next && available>next.bitrate*1.35;
+      const needsDetail = video.videoWidth>current.width || video.videoHeight>current.height;
+      const healthy = !busy && estimated && next && (needsDetail || peer.profile<startProfile) &&
+        available>next.bitrate+audioReserve && packets>0;
       peer.headroom = healthy ? peer.headroom+1 : 0;
-      if ((peer.pressure>=2 || (busy && estimated && available<current.bitrate*.8)) && peer.profile>0) {
-        const budget = estimated ? available*.85-75_000 : movieProfiles[peer.profile-1].bitrate;
+      // One burst of loss can be reflected in several reports. Let a smaller
+      // stream drain that queue before reacting again, unless capacity collapses.
+      const sinceDrop = performance.now()-(peer.lastDrop ?? -Infinity);
+      const congestion = sinceDrop>1800 && (peer.pressure>=2 || queue>.12 || loss>.1);
+      if (peer.profile>0 && (congestion || (estimated && available<current.bitrate*.8))) {
+        const budget = estimated ? available*.85-audioReserve : movieProfiles[peer.profile-1].bitrate;
         const lower = movieProfiles.slice(0,peer.profile).findLastIndex(profile=>profile.bitrate<=budget);
         await setProfile(peer,Math.max(0,lower));
+        peer.lastDrop = performance.now();
         peer.pressure = peer.headroom = 0;
-      } else if (peer.headroom>=4) {
+      } else if (peer.headroom>=4 && sinceDrop>=6_000) {
         await setProfile(peer,peer.profile+1);
         peer.pressure = peer.headroom = 0;
       }
@@ -238,7 +267,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
       // Browser congestion control continues if this browser cannot change a profile.
     } finally {
       if (hostPeers.get(peer.id)===peer && peer.pc.connectionState==='connected') {
-        peer.qualityTimer = setTimeout(()=>updateQuality(peer),1500);
+        peer.qualityTimer = setTimeout(()=>updateQuality(peer),sampleInterval);
       }
     }
   }
@@ -252,7 +281,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
         clearTimeout(peer.timer);
         clearTimeout(peer.qualityTimer);
         if (viewer===peer) report('Reconnecting to the host…');
-        peer.timer = setTimeout(()=>fail(peer),connectTimeout);
+        peer.timer = setTimeout(()=>fail(peer),frameTimeout);
       }
       if (pc.connectionState==='connected') {
         clearTimeout(peer.timer);
@@ -260,7 +289,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
           clearTimeout(peer.qualityTimer);
           setProfile(peer,peer.profile).catch(()=>{}).finally(()=>{
             if (hostPeers.get(peer.id)===peer && pc.connectionState==='connected') {
-              peer.qualityTimer = setTimeout(()=>updateQuality(peer),1500);
+              peer.qualityTimer = setTimeout(()=>updateQuality(peer),sampleInterval);
             }
           });
         }
@@ -273,7 +302,7 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     };
   }
 
-  async function startWatching(retry=false) {
+  async function startWatching(retry=false,handoff=null) {
     if (!offer || !inCinema()) return;
     if (!client.connected) return leave(false,'Reconnect to your room before watching.');
     if (typeof RTCPeerConnection!=='function') return leave(false,'This browser can’t receive live movies.');
@@ -284,6 +313,11 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
       return leave(false,'Could not start the live connection in this browser.');
     }
     peer.retry = retry;
+    if (handoff) {
+      peer.handoff=handoff;
+      peer.cancelHandoff=()=>{if (viewer===peer) leave();};
+      handoff.addEventListener('abort',peer.cancelHandoff,{once:true});
+    }
     const ungrouped = new MediaStream();
     peer.pc.ontrack = ({track,streams})=>{
       if (viewer!==peer) return;
@@ -291,9 +325,21 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
       const stream = streams[0] || ungrouped;
       if (!streams.length) ungrouped.addTrack(track);
       if (!peer.stream && track.kind==='video') {
-        peer.stream = stream;
-        showStream(stream,offer.title);
-        observeFrames(peer);
+        const attach=()=>{
+          if (viewer!==peer || peer.stream) return;
+          if (peer.handoff) {
+            peer.handoff.removeEventListener('abort',peer.cancelHandoff);
+            peer.handoff=null;
+            onStart?.(true);
+          }
+          peer.stream=stream;
+          showStream(stream,offer.title);
+          observeFrames(peer);
+        };
+        // Keep the original picture and sound until the first live media
+        // arrives. Some networks allow the room relay but block direct WebRTC.
+        if (peer.handoff && track.muted) track.addEventListener('unmute',attach,{once:true});
+        else attach();
       }
     };
     report(retry?'Retrying at lower quality…':'Connecting to the host…');
@@ -301,17 +347,27 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     peer.frameTimer = setInterval(()=>checkFrames(peer),1000);
     if (!await send(peer,'watch',{recovery:retry})) fail(peer);
   }
+  function watchLive(handoff=null) {
+    if (viewer || !offer || handoff?.aborted || !inCinema() || !client.connected || typeof RTCPeerConnection!=='function') return false;
+    if (!handoff) onStart?.();
+    startWatching(false,handoff);
+    return true;
+  }
   button.onclick = ()=>{
     if (viewer) return leave();
-    onStart?.();
-    startWatching();
+    if (!offer || !inCinema()) return;
+    if (!watchLive()) leave(false,client.connected ?
+      'This browser can’t receive live movies.' : 'Reconnect to your room before watching.');
   };
 
-  function setTracks(peer) {
+  function setTracks(peer,suspend=false) {
     peer.trackQueue = (peer.trackQueue || Promise.resolve()).then(async()=>{
       if (hostPeers.get(peer.id)!==peer || !peer.senders?.audio) return;
+      if (suspend && (!video.paused || video.seeking)) return;
+      if (!suspend) peer.holding = false;
       for (const kind of ['video','audio']) {
-        const track = captured?.getTracks().find(track=>track.kind===kind && track.readyState==='live') || null;
+        const track = suspend ? null :
+          captured?.getTracks().find(track=>track.kind===kind && track.readyState==='live') || null;
         if (peer.senders[kind].track!==track) await peer.senders[kind].replaceTrack(track);
       }
     });
@@ -410,5 +466,5 @@ export function createCinemaStream({client,video,inCinema,showStream,detachStrea
     if (!captured) return;
     for (const peer of hostPeers.values()) setTracks(peer).catch(()=>fail(peer));
   });
-  return {setHostMovie,setOffer,leave,get watching(){return !!viewer;}};
+  return {setHostMovie,setOffer,watchLive,leave,get watching(){return !!viewer;}};
 }

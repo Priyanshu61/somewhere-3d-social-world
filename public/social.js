@@ -3,8 +3,8 @@ import {createNpcDialogue} from './npc-dialogue.js';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
 import {resolveMedia,sharedURL,clearFileOffer,getOriginalMovie} from './local-media.js?v=original-movie';
-import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=original-movie';
-import {createCinemaOriginal,originalMovie} from './cinema-original.js';
+import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-relay';
+import {createCinemaOriginal,originalMovie} from './cinema-original.js?v=cinema-relay';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
@@ -413,7 +413,10 @@ const cinemaStream = createCinemaStream({
   showStream, detachStream,
   onFirstFrame:()=>{$('#activity').hidden = true;},
   onStatus:message=>{$('#playbackstatus').textContent = message;},
-  onStart:()=>cinemaOriginal.leave(),
+  onStart:automatic=>{
+    cinemaOriginal.leave();
+    if (automatic) toast('Switched to Watch live. Quality adjusts to your connection.');
+  },
   onTimeout:message=>{
     $('#playbackstatus').textContent = message;
     if (world.mediaVenue()==='cinema') openMenu();
@@ -425,6 +428,8 @@ const cinemaOriginal=createCinemaOriginal({
   client,video:media,inCinema:()=>world.mediaVenue()==='cinema',
   getSource:id=>currentMedia?.original?.id===id ? getOriginalMovie(id) : null,
   onStart:()=>cinemaStream.leave(),
+  onStatus:message=>setText($('#playbackstatus'),message),
+  onSlow:signal=>cinemaStream.watchLive(signal),
   attach(url){
     currentMedia={url,kind:'video',title:titleForMovie(pendingMedia),originalViewer:true};
     media.pause();
@@ -573,8 +578,7 @@ function loadMedia(url, kind='video', title='Shared media', fileId=null) {
   if (!allowedURL(url)) return toast('Use a secure, direct media URL.');
   if (!fileId) clearFileOffer();
   const file=kind==='video' ? getOriginalMovie(fileId) : null;
-  pendingOriginal=file && typeof RTCPeerConnection==='function' ?
-    originalMovie(file,'file:'+fileId) : null;
+  pendingOriginal=file ? originalMovie({...file,relay:true},'file:'+fileId) : null;
   hostWaiting=false;
   cinemaOriginal.setOffer(null);
   candidateLiveId = kind==='video' && fileId && canBroadcastMovie(media) ? fileId : null;
@@ -584,6 +588,7 @@ function loadMedia(url, kind='video', title='Shared media', fileId=null) {
   currentMedia = {url:new URL(url,location.href).href, kind, title, liveId:null};
   world.clearVideoTexture();
   normalSpeed();
+  media.preload = file ? 'auto' : 'metadata';
   media.muted = true;
   media.src = currentMedia.url;
   media.loop = url.includes('bunny-demo') || kind === 'audio';
@@ -760,7 +765,7 @@ media.onpause=()=>{
   if(currentMedia && !cinemaStream.watching && !currentMedia.originalViewer)$('#playbackstatus').textContent=inMediaHall(currentMedia.kind)?'Paused':hallMessage(currentMedia.kind);
 };
 media.onerror=()=>{
-  if (!currentMedia) return;
+  if (!currentMedia || currentMedia.originalViewer) return;
   $('#playbackstatus').textContent='Cannot load media';
   toast(media.src.startsWith('blob:')?'This file could not play. Try an MP4 (H.264) or WebM video.':'Use a direct video URL that allows cross-origin playback.');
 };

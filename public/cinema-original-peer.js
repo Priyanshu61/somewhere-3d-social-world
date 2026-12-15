@@ -4,7 +4,7 @@ const iceServers = [{urls:['stun:stun.cloudflare.com:3478','stun:stun.l.google.c
 const blockLimit = 1024*1024;
 const chunkLimit = 60*1024;
 const bufferedLimit = 384*1024;
-const maxPending = 4;
+const maxPending = 8; // also supports an in-progress handoff from the relay
 const timeout = 18000;
 const headerSize = 8;
 

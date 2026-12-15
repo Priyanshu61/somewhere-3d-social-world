@@ -42,9 +42,9 @@ Open **Settings → Character** to choose a model, body build, skin tone, hairst
 
 Inside Moonlight Cinema, the host opens **Activities → Browse video files** and chooses a movie up to 10 GB (10,000,000,000 bytes), such as MP4 with H.264 or WebM. Friends enter the same cinema and choose **Activities → Watch in original quality**. The player starts after buffering a few seconds and keeps loading during playback. Guests get the original picture and audio, and the host controls play, pause, and seeking.
 
-Keep the host tab open in the cinema. The file travels over an encrypted direct connection to each guest. Smooth playback depends on the movie’s bitrate, the host’s total upload capacity, and each guest’s connection. Some networks block direct connections. A direct HTTPS video link or local copies can work on those networks.
+Keep the host tab open in the cinema. The host encrypts the movie in 256 KiB blocks. A Cloudflare WebSocket relay lets viewers at the same point in the film share the host’s upload. It keeps up to 16 MiB of recent encrypted blocks in memory across rooms and saves no movie files to disk. Different playback positions, seeks and cache misses can require additional uploads. If the relay drops out, the player tries a direct WebRTC connection while keeping the data already buffered.
 
-**Watch live** is the lower-bandwidth option and requires a compatible host browser such as Chrome or Edge. It starts at 360p and can adjust to the connection.
+**Watch live** adapts to bandwidth and device load, up to 1080p on supported devices. It uses a direct WebRTC connection per viewer and requires a compatible host browser such as Chrome or Edge. The player can switch to this mode automatically if the original movie takes too long to load or keeps running out of data. Uncheck **Switch to Watch live if needed** in Activities to stay at original quality. Slow uploads, network restrictions, device performance and [Cloudflare usage limits](https://developers.cloudflare.com/durable-objects/platform/pricing/) can still interrupt playback.
 
 To wait for the whole movie, the host can enable **Allow approved room members to buffer a full copy** after choosing a local movie. A guest in the cinema then selects **Buffer full movie** and waits for it to finish. The original file goes directly from the host to the guest's browser storage. The guest keeps the local playback quality and follows the host's play, pause, and seek commands.
 
@@ -101,7 +101,7 @@ Keys and invitation copies live in `sessionStorage` for the current browser sess
 - Random invitation secrets, server-enforced approval/capacity/expiry/locking, origin checks, HttpOnly/SameSite cookies, HTTPS, message limits, and persistent API rate limits are implemented.
 - No passwords or email addresses are collected. Third-party fonts were removed from this edition.
 - Guest names, appearance profiles, room names/membership, network metadata and IP addresses are not end-to-end encrypted. Cloudflare operates the infrastructure.
-- The room encrypts playback commands and small-file transfers. Original-quality movie playback uses encrypted peer connections, and direct links load from their original servers.
+- The room encrypts playback commands and small-file transfers. The cinema relay receives encrypted blocks, their indices, movie identifiers and traffic timing. The host distributes a separate movie key over the encrypted room connection. Direct peer connections use WebRTC, and direct links load from their original servers.
 - **Not independently audited; no absolute-security promise.** There is no forward secrecy or key rotation, and web clients must trust the JavaScript served by the hosting account. Anyone given the room key could decrypt captured room packets; locking stops new server admissions but does not revoke a disclosed key. Close the room and create a new one if the invitation leaks. Approved participants can record or share content.
 - Guest approval protects admission, not real-world identity. There is no recovery service, MFA, moderation service, participant removal/rekey, or anti-cheat system in this release.
 
