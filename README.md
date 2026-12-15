@@ -17,7 +17,9 @@ No account or installation is required. Choose a nickname, create a room, send i
 - Explore the village on foot, mark destinations on the map, and jump with Space or the touch Jump button.
 - Create private rooms for up to ten people with expiring invitations and host approval.
 - Use encrypted room chat, animated avatars, live voice chat, and shared seating.
-- Hear outdoor birds, distinct walking and running sounds for each surface, and landing sounds. Talk to the café barista, restaurant server, or Willow Trio from the venue menu. Adjust game sound volume or turn spoken dialogue off in **Settings → Game audio**.
+- Hear outdoor birds, distinct walking and running sounds for each surface, and landing sounds.
+- Press **T** or open **Activities** and choose **Talk** in Rawh Cafe, Olive & Ember, or Willow Park. Ask Ari or Mira for a recommendation, or meet the members of the Willow Trio. The characters have five distinct voices and scripted replies. Players in the same venue can hear food orders and deliveries.
+- Adjust volume or switch off **Spoken NPC dialogue** in **Settings → Game audio**. Captions stay visible when voices are muted. No microphone is needed to talk to the characters.
 - Order food or drinks at Rawh Cafe and Olive & Ember. When the order arrives, go to your table and press **Q** or tap **Eat** or **Sip**. Friends in the room can see the animation.
 - Play three in a row at Juniper Game House. Practice against the house or join the table with a friend from your room.
 - In Willow Park, open **Activities → Listen to the band** to hear the original instrumentals. The music keeps playing with Activities closed and stops when you leave the park. Paste a YouTube or YouTube Music song or playlist link into the park menu to use the compact player. The selection is shared with the room. Friends in the park can press Play on their players. Expand or minimize the player without interrupting playback.

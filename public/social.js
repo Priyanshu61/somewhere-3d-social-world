@@ -1,5 +1,6 @@
-import {createGameSounds} from './game-sounds.js?v=soft-steps';
-import {createNpcDialogue} from './npc-dialogue.js';
+import {createGameSounds} from './game-sounds.js?v=voice-cast';
+import {createNpcDialogue} from './npc-dialogue.js?v=voice-cast';
+import {npcTopics} from './npc-lines.js';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
 import {resolveMedia,sharedURL,clearFileOffer,getOriginalMovie} from './local-media.js?v=original-movie';
@@ -29,17 +30,15 @@ function message(t,n,mine,id){$('.welcome')?.remove();const e=document.createEle
 
 
 const gameSounds = createGameSounds();
-const npcDialogue = createNpcDialogue({caption:$('#npcCaption')});
+const npcCaption = $('#npcCaption');
+const npcDialogue = createNpcDialogue({
+  caption:npcCaption, getContext:()=>gameSounds.context, animate:world.setNpcSpeech
+});
 const gameVolume = $('#gameSoundsVolume');
 const npcVoices = $('#npcVoices');
 const gameAudioKey = 'somewhere-game-audio';
-const npcLines = {
-  cafe:{button:$('#talkCafe'),speaker:'Rawh Cafe barista',greeting:'Welcome to Rawh Cafe. Take a seat wherever you like.',talk:'Can I get you something? The menu has chai, Alfredo pasta, and chocolate cake.'},
-  restaurant:{button:$('#talkRestaurant'),speaker:'Olive & Ember server',greeting:'Welcome to Olive and Ember. I’ll be with you in a moment.',talk:'Make yourself comfortable. I’ll bring whatever you order straight to your table.'},
-  park:{button:$('#talkPark'),speaker:'Willow Trio guitarist',greeting:'Hey, welcome to the park. Come sit by the stage.',talk:'Got a song in mind? Share a link from Activities and we’ll play it here.'}
-};
-let lastNpcGreeting = -Infinity;
-const npcGreeted = new Set();
+const conversations = new Map();
+const greetingTimes = new Map();
 let gameAudioUnlocked = false;
 try {
   const saved = JSON.parse(localStorage.getItem(gameAudioKey));
@@ -52,6 +51,7 @@ function applyGameAudioSettings(save=false) {
   $('#gameSoundsPercent').value = percent+'%';
   gameSounds.setVolume(percent/100);
   world.setVehicleEffectsVolume(percent/100);
+  npcDialogue.setVolume(percent/100);
   npcDialogue.setEnabled(npcVoices.checked);
   if (save) {
     try { localStorage.setItem(gameAudioKey,JSON.stringify({volume:percent,voices:npcVoices.checked})); } catch {}
@@ -63,29 +63,80 @@ gameVolume.oninput = npcVoices.onchange = ()=>applyGameAudioSettings(true);
 function unlockGameAudio(event) {
   if (!event.isTrusted) return;
   gameAudioUnlocked = true;
-  npcDialogue.unlock();
   gameSounds.unlock();
   world.unlockVehicleEffects();
 }
 window.addEventListener('click',unlockGameAudio,true);
 window.addEventListener('keydown',unlockGameAudio,true);
 window.addEventListener('pagehide',()=>npcDialogue.stop());
+document.addEventListener('visibilitychange',()=>{if (document.hidden) npcDialogue.stop();});
 
-function speakNpc(venue,line) {
-  const npc = npcLines[venue];
-  if (npc && world.currentVenue()===venue) npcDialogue.speak(line,npc.speaker);
+function speakNpc(venue,line,ambient=false) {
+  if (world.currentVenue()!==venue || document.hidden) return;
+  npcDialogue.speak(venue,line,ambient);
+  const panel = conversations.get(venue);
+  if (panel && !panel.topics.hidden) {
+    panel.reply.replaceChildren(...Array.from(npcCaption.childNodes,node=>node.cloneNode(true)));
+  }
 }
-for (const [venue,npc] of Object.entries(npcLines)) {
-  npc.button.onclick = ()=>speakNpc(venue,npc.talk);
+
+function showQuestions(venue,open) {
+  const {button,topics} = conversations.get(venue);
+  button.setAttribute('aria-expanded',String(open));
+  topics.hidden = !open;
+  if (!open) return;
+  const meal = world.getMeal(venue,client.user?.id);
+  const status = meal?.status;
+  speakNpc(venue,status==='served' ? 'ready' : status==='preparing' || status==='queued' ? 'waiting' : 'talk');
 }
+
+for (const [venue,questions] of Object.entries(npcTopics)) {
+  const button = $({cafe:'#talkCafe',restaurant:'#talkRestaurant',park:'#talkPark'}[venue]);
+  const topics = document.createElement('div');
+  topics.id = venue+'Questions';
+  topics.className = 'npc-topics';
+  const reply = document.createElement('div');
+  reply.className = 'npc-reply';
+  topics.append(reply);
+  for (const [key,text] of Object.entries(questions)) {
+    const ask = document.createElement('button');
+    ask.type = 'button';
+    ask.dataset.npcTopic = key;
+    ask.textContent = text;
+    ask.onclick = ()=>speakNpc(venue,key);
+    topics.append(ask);
+  }
+  conversations.set(venue,{button,topics,reply});
+  button.after(topics);
+  button.setAttribute('aria-controls',topics.id);
+  button.onclick = ()=>showQuestions(venue,topics.hidden);
+  showQuestions(venue,false);
+}
+
+window.addEventListener('npc-talk',({detail:venue})=>{
+  if (!conversations.has(venue) || venue!==world.currentVenue()) return;
+  if (venue==='cafe') cafeTab='food';
+  openMenu();
+  showQuestions(venue,true);
+  conversations.get(venue).button.focus();
+});
+
+function closeQuestions() {
+  for (const venue of conversations.keys()) showQuestions(venue,false);
+}
+new MutationObserver(()=>{
+  if ($('#activity').hidden) closeQuestions();
+}).observe($('#activity'),{attributes:true,attributeFilter:['hidden']});
+
 function greetNpc(venue) {
   npcDialogue.stop();
-  const npc = npcLines[venue];
+  closeQuestions();
+  if (!gameAudioUnlocked || !conversations.has(venue) || document.hidden) return;
   const now = performance.now();
-  if (!gameAudioUnlocked || !npc || npcGreeted.has(venue) || now-lastNpcGreeting<8000) return;
-  lastNpcGreeting = now;
-  npcGreeted.add(venue);
-  speakNpc(venue,npc.greeting);
+  const last = greetingTimes.get(venue);
+  if (last!==undefined && now-last<30000) return;
+  greetingTimes.set(venue,now);
+  speakNpc(venue,last===undefined ? 'hello' : 'back');
 }
 
 const diningUi = {
@@ -154,7 +205,6 @@ function orderDish(venue,item) {
   updateDining();
   $('#activity').hidden = true;
   document.activeElement?.blur();
-  speakNpc(venue,'One '+diningMenus[venue][item].name+' coming right up.');
   send(order);
 }
 
@@ -171,6 +221,9 @@ function tasteMeal() {
 }
 
 for (const event of ['room-left','room-ready']) window.addEventListener(event,()=>{
+  npcDialogue.stop();
+  closeQuestions();
+  greetingTimes.clear();
   diningOrderTimes.clear();
   mealAction.hidden = true;
   for (const ui of Object.values(diningUi)) {
@@ -182,13 +235,18 @@ for (const event of ['room-left','room-ready']) window.addEventListener(event,()
 
 window.addEventListener('dining-update',event=>{
   const {owner,venue,item,status,table} = event.detail;
-  if (owner!==client.user?.id) return;
+  const mine = owner===client.user?.id;
+  if (status==='preparing') speakNpc(venue,'order-'+item,!mine);
+  if (status==='served') speakNpc(venue,'serve-'+item,!mine);
+  if (!mine) return;
   const dish = diningMenus[venue][item];
   if (status==='served' && world.currentVenue()===venue) {
     toast(dish.name+' is ready at the '+table+' table. Go to your table and press Q.');
-    speakNpc(venue,'Here’s your '+dish.name+' at the '+table+' table. Enjoy!');
   }
-  if (status==='finished') setText(diningUi[venue].status,'You finished '+dish.name+'.');
+  if (status==='finished') {
+    setText(diningUi[venue].status,'You finished '+dish.name+'.');
+    speakNpc(venue,'finished',true);
+  }
   else if (status==='cleared') setText(diningUi[venue].status,'The table has been cleared.');
   updateDining();
 });

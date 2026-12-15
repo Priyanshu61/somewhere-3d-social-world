@@ -183,5 +183,5 @@ export function createGameSounds() {
   document.addEventListener('visibilitychange',()=>{
     if (document.hidden && context?.state==='running' && realmBed) updateRealmBed(undefined,context.currentTime);
   });
-  return {unlock,setVolume,update};
+  return {unlock,setVolume,update,get context() { return context; }};
 }

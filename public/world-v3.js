@@ -9,8 +9,8 @@ import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 import {makeSky,makeHill,makeTerrainMaterial,makeVegetation} from './scenery.js?v=coast';
 import {animateAvatar,turnToward} from './avatar-motion.js?v=characters';
-import {buildParkBand,stageOffset} from './venue-life.js?v=shared-dining';
-import {buildDiningRoom} from './dining.js?v=shared-dining';
+import {buildParkBand,stageOffset} from './venue-life.js?v=voice-cast';
+import {buildDiningRoom} from './dining.js?v=voice-cast';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
 import {dressVillage} from './street-detail.js';
@@ -257,7 +257,8 @@ const appearanceOptions={
  preset:avatarPresets,body:Object.keys(bodyShapes),skin:Object.keys(skinTones),hair:hairStyles,hairColor:Object.keys(hairColors),
  top:topStyles,outfit:Object.keys(outfitColors),pants:Object.keys(pantColors),shoes:Object.keys(shoeColors)
 };
-function avatar(color,{backpack=true,apron}={}) {
+const npcActors = new Map();
+function avatar(color,{backpack=true,apron,speaker}={}) {
  const root=new T.Group(), g=new T.Group();
  root.add(g);
  scene.add(root);
@@ -318,6 +319,14 @@ function avatar(color,{backpack=true,apron}={}) {
  root.userData={rig:g,head:headRig,limbs,eyes,mouth,smile,cloth,skin,hairMaterial,hairGroups,
   appearance:{...defaultAppearance},waveUntil:0,stride:0,idleOffset:Math.random()*6};
  attachAvatarDetails({box,sphere,mesh},root,{backpack,apron});
+ if (speaker) {
+   npcActors.set(speaker,root);
+   const style = {restaurant:'bun',park:'curly',keys:'bun',drums:'curly'}[speaker];
+   if (style) {
+     hairGroups.swept.visible=false;
+     hairGroups[style].visible=true;
+   }
+ }
  if (backpack) {
   const classicModel=new T.Group();
   classicModel.add(...g.children);
@@ -705,6 +714,9 @@ window.addEventListener('keydown',event=>{
   if (key===' ' && !travel.riding && !travel.jetpack) startJump();
   if (key==='e') interact();
   if (key==='f') menu();
+    if (key==='t' && !event.ctrlKey && !event.metaKey && !event.altKey && npcActors.has(currentVenue())) {
+      emit('npc-talk',currentVenue());
+    }
   if (key==='q') emit('dining-taste');
 });
 window.addEventListener('keyup',event=>keys.delete(event.key.toLowerCase()));
@@ -959,7 +971,46 @@ function updateCamera(dt) {
   camera.lookAt(target);
 }
 
+let speakingNpc = null;
+const speakerPoint = new T.Vector3();
+const npcCaption = $('#npcCaption');
+
+export function setNpcSpeech(speaker,level,greeting=false) {
+  const actor = npcActors.get(speaker);
+  speakingNpc = actor ? {speaker,actor,level,openness:0} : null;
+  npcCaption.classList.remove('anchored');
+  if (greeting && (speaker==='cafe' || speaker==='restaurant')) {
+    actor.userData.waveUntil = performance.now()+1150;
+  }
+}
+
+function updateNpcSpeech(time) {
+  if (!speakingNpc) return;
+  const {actor,level} = speakingNpc;
+  const {head,mouth,smile} = actor.userData;
+  const amount = speakingNpc.openness = level();
+  mouth.visible = amount>.05;
+  smile.visible = !mouth.visible;
+  mouth.scale.set(.046-.012*amount,.006+.032*amount,.016);
+  head.rotation.x = Math.sin(time*.007)*.04 + amount*.05;
+  actor.getWorldPosition(speakerPoint);
+  const bearing = Math.atan2(me.position.x-speakerPoint.x,me.position.z-speakerPoint.z)-actor.rotation.y;
+  head.rotation.y = T.MathUtils.clamp(Math.atan2(Math.sin(bearing),Math.cos(bearing)),-.45,.45);
+  // Keep subtitles readable even if the player turns away from the character.
+  speakerPoint.y += 2.38;
+  speakerPoint.project(camera);
+  const x=(speakerPoint.x*.5+.5)*innerWidth, y=(.5-speakerPoint.y*.5)*innerHeight;
+  const visible = speakerPoint.z<1 && speakerPoint.z>-1 && x>186 && x<innerWidth-186 &&
+    y>166 && y<innerHeight-115;
+  npcCaption.classList.toggle('anchored',visible);
+  if (visible) {
+    npcCaption.style.setProperty('--npc-x',Math.round(x)+'px');
+    npcCaption.style.setProperty('--npc-y',Math.round(y)+'px');
+  }
+}
+
 function updateSpeech(time) {
+  updateNpcSpeech(time);
   for (const [id,actor] of [['speech',me],...[...remotes].map(([id,person])=>['friend-speech-'+id,person.avatar])]) {
     const bubble=$('#'+id);
     if (!bubble) continue;
@@ -1045,6 +1096,7 @@ function frame(time) {
       hint=target.name+' · '+Math.round(Math.hypot(target.x-me.position.x,target.z+(target.offset ?? 5.6)-me.position.z))+' m';
     } else if (venue) {
       hint=venue==='park'?'F · Park music':venue==='games'?'F · Play three in a row':'E · Sit / stand · F · Venue menu';
+        if (npcActors.has(venue)) hint+=' · T · Talk';
     }
     if (activeRealm) {
       const gate=realmReturnGate();
@@ -1071,6 +1123,7 @@ function frame(time) {
 camera.position.set(-16,3.5,13);
 requestAnimationFrame(frame);
 window.somewhereDiagnostics=()=>({
+  npc:speakingNpc && {speaker:speakingNpc.speaker,mouth:speakingNpc.openness},
   player:{...getState(),meal:me.userData.meal?.style || null}, friend:remote,
   peers:[...remotes].map(([id,person])=>({id,...person.state,meal:person.avatar.userData.meal?.style || null})),
   cinemaExpanded:immersive, goal, cafe:diningRooms.cafe.getState(),restaurant:diningRooms.restaurant.getState(),

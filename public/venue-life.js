@@ -33,9 +33,9 @@ export function buildParkBand({scene,box,cyl,sphere,sign,avatar,obstacle}, park)
     sphere(.055,bulb,index*.44,3.33 + .1 * (index/6)**2,-1.18,stage);
   }
 
-  const guitarist = avatar(0xc08045,{backpack:false});
-  const keys = avatar(0x8b76ad,{backpack:false});
-  const drummer = avatar(0x397a78,{backpack:false});
+  const guitarist = avatar(0xc08045,{backpack:false,speaker:'park'});
+  const keys = avatar(0x8b76ad,{backpack:false,speaker:'keys'});
+  const drummer = avatar(0x397a78,{backpack:false,speaker:'drums'});
   stage.add(guitarist,keys,drummer);
   guitarist.position.set(-1.74,.45,.02);
   keys.position.set(.04,.45,-.31);

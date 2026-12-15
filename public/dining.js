@@ -77,7 +77,7 @@ export function buildDiningRoom({scene,box,cyl,sphere,mesh,avatar}, id, venue, o
   const room = group(scene,venue.x,0,venue.z);
   const station = new T.Vector3(0,.18,-3.1);
   const attendant = avatar(id==='cafe'?0xece0bb:0xffead3,{
-    backpack:false, apron:id==='cafe'?0x23564d:0xa35338
+    backpack:false, speaker:id, apron:id==='cafe'?0x23564d:0xa35338
   });
   room.add(attendant);
   attendant.position.copy(station);
@@ -221,6 +221,7 @@ export function buildDiningRoom({scene,box,cyl,sphere,mesh,avatar}, id, venue, o
         }
       }
     }
+    if (!delivery) turnToward(attendant,0,dt);
     tray.visible = carrying;
     animateAvatar(attendant,{speed,carrying},dt,time);
   }
