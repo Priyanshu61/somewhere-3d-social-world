@@ -66,6 +66,7 @@ function createSource(size,mime,read,concurrency) {
   let previousEnd = -1;
   let sequentialBytes = 0;
   let anchor = -1;
+  let horizon = aheadBlocks;
   let closed = false;
   const lastBlock = Math.ceil(size/blockSize)-1;
 
@@ -78,7 +79,7 @@ function createSource(size,mime,read,concurrency) {
   }
 
   function planned(index) {
-    return anchor>=0 && index>anchor && index<=anchor+aheadBlocks;
+    return anchor>=0 && index>anchor && index<=anchor+horizon;
   }
 
   function discard(job) {
@@ -112,7 +113,7 @@ function createSource(size,mime,read,concurrency) {
     });
   }
 
-  async function readRange(port,start,end) {
+  async function readRange(port,start,end,lookAhead) {
     const first = Math.floor(start/blockSize);
     const last = Math.floor((end-1)/blockSize);
     // A new browser range takes over the read-ahead position. In-flight reads
@@ -123,6 +124,12 @@ function createSource(size,mime,read,concurrency) {
       sequentialBytes = start===previousEnd ? sequentialBytes+end-start : end-start;
       if (sequentialBytes>blockSize && (first<last || first===previousBlock+1)) {
         anchor = last;
+        horizon = aheadBlocks;
+      } else if (lookAhead && start===0 && end===blockSize) {
+        // The browser asked for a long response. Keep the first MiB in
+        // flight immediately, without speculating on short header probes.
+        anchor = 0;
+        horizon = 3;
       } else if (last!==previousBlock) {
         anchor = -1;
       }
@@ -160,7 +167,7 @@ function createSource(size,mime,read,concurrency) {
       if (active.has(job)) continue;
       if (job.readers.size) start(job);
     }
-    for (let index = anchor+1; anchor>=0 && index<=Math.min(lastBlock,anchor+aheadBlocks); index++) {
+    for (let index = anchor+1; anchor>=0 && index<=Math.min(lastBlock,anchor+horizon); index++) {
       if (active.size>=concurrency-1) return;
       if (cache.has(index) || pending.has(index)) continue;
       const job = {index,controller:new AbortController(),readers:new Set()};
@@ -218,7 +225,7 @@ function createSource(size,mime,read,concurrency) {
       }
       reading = true;
       try {
-        const bytes = await readRange(response,start,end);
+        const bytes = await readRange(response,start,end,data.lookAhead===true);
         if (controller.signal.aborted) return;
         port.postMessage({type:'bytes',bytes},[bytes.buffer]);
       } catch (error) {

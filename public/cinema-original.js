@@ -1,6 +1,7 @@
-import {createOriginalMoviePeer} from './cinema-original-peer.js?v=cinema-relay';
-import {openMovieRangeSource,prepareMovieRangeWorker} from './cinema-range-source.js?v=cinema-relay';
-import {createMovieRelay} from './cinema-relay-client.js';
+import {createOriginalMoviePeer} from './cinema-original-peer.js?v=cinema-route';
+import {openMovieRangeSource,prepareMovieRangeWorker} from './cinema-range-source.js?v=cinema-route';
+import {createMovieRelay} from './cinema-relay-client.js?v=cinema-route';
+import {openMovieRoute,warmRelay} from './cinema-route.js';
 
 const maxMovieBytes = 10_000_000_000;
 const streamingTimeout = 40_000;
@@ -37,9 +38,17 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   const relay=createMovieRelay({client,inCinema,getSource});
   const connection=createOriginalMoviePeer({
     client,inCinema,getSource,
-    onDisconnect:()=>fail('The connection to the host was interrupted. Try watching again.',true)
+    onDisconnect:()=>{
+      if (watching?.route==='Direct') fail('The connection to the host was interrupted. Try watching again.',true);
+    },
+    onPlayback:(movie,data)=>{
+      if (watching?.movie.id===movie && data.session===snapshot?.session && data.revision>snapshot.revision) {
+        setSnapshot({...snapshot,...data});
+      }
+    }
   });
-  let offer=null, watching=null, snapshot=null, snapshotAt=0, note='';
+  let offer=null, watching=null, pendingRelay=null, snapshot=null, snapshotAt=0, note='';
+  let minimumDelay=Infinity;
 
   const isHost=()=>client.user?.id && client.room?.hostId===client.user.id;
   const selected=()=>watching?.source && video.src===watching.source.url;
@@ -57,6 +66,8 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   }
 
   function leave(message='') {
+    pendingRelay?.close();
+    pendingRelay=null;
     const previous=watching;
     watching=null;
     if (previous) {
@@ -87,6 +98,15 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     onFailure(message);
   }
 
+  function prepareViewer() {
+    if (isHost() || !supportsPlayback || !inCinema()) return;
+    prepareMovieRangeWorker().catch(()=>{});
+    if (offer?.relay && !watching && !pendingRelay) {
+      const movie=offer;
+      pendingRelay=warmRelay(signal=>relay.connect(movie,signal));
+    }
+  }
+
   function setOffer(movie) {
     if (offer?.id===movie?.id) return;
     leave();
@@ -94,6 +114,7 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     relay.closeHost();
     offer=movie;
     snapshot=null;
+    minimumDelay=Infinity;
     // Establish the host route and fetch the guest service worker while the
     // viewer is choosing how to watch. No movie bytes move until a request.
     if (movie && inCinema()) {
@@ -101,7 +122,7 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
         if (client.room.members.some(m=>m.id!==client.user.id && m.online && m.state==='approved')) {
           relay.prepareHost(movie.id);
         }
-      } else if (supportsPlayback) prepareMovieRangeWorker().catch(()=>{});
+      } else prepareViewer();
     }
     render();
   }
@@ -122,19 +143,23 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     }
     const duration=Number.isFinite(video.duration) && video.duration>0 ? video.duration : Infinity;
     const loop=video.loop=Boolean(data.loop);
-    const elapsed=hostHolding ? 0 : Math.min(2.5,(now-snapshotAt)/1000);
+    const elapsed=hostHolding ? 0 : Math.min(6,(now-snapshotAt)/1000);
     const time=Math.max(0,data.time+elapsed);
     const target=loop ? time%duration : Math.min(time,duration);
     const seekChanged=state.seek!==data.seek || state.session!==data.session;
     if (seekChanged && data.playback!=='seeking') {
+      const joining=state.session===undefined;
       state.seek=data.seek;
       state.session=data.session;
       state.buffering=true;
+      state.align=true;
       state.startedAt=now;
       state.lastProgress=now;
       state.maxAhead=0;
       video.pause();
-      if (Math.abs(video.currentTime-target)>.15) video.currentTime=target;
+      // For a movie that just started, wait for the first playable window
+      // instead of immediately decoding the same keyframe twice.
+      if (Math.abs(video.currentTime-target)>(joining && !hostHolding?1.5:.15)) video.currentTime=target;
     }
     if (video.seeking) {
       if (now-state.lastProgress>streamingTimeout) fail('This part of the movie took too long to load.',true);
@@ -178,9 +203,15 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
       let drift=target-video.currentTime;
       if (loop && Math.abs(drift)>duration/2) drift-=Math.sign(drift)*duration;
       const reserve=Math.min(2.5,duration-target);
-      if (Math.abs(drift)>.65 && now-state.alignedAt>2000 && target<duration &&
+      // Correct once after joining or rebuffering. Small timing differences
+      // during playback are less disruptive than repeated decoder restarts.
+      if (state.align && Math.abs(drift)<.45) state.align=false;
+      const behind=state.align ? Math.abs(drift)>=.45 :
+        Math.abs(drift)>1.4 && now-state.alignedAt>8000;
+      if (behind && now-snapshotAt<6000 && target<duration &&
           bufferAhead(video,target)>=reserve-.05) {
         video.currentTime=target;
+        state.align=false;
         state.alignedAt=now;
       }
       // When throughput remains below the movie bitrate, switch before
@@ -193,40 +224,38 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     render();
   }
 
+  function setSnapshot(data) {
+    if (snapshot?.session===data.session && data.revision<=snapshot.revision) return;
+    adaptive.parentElement.hidden=isHost() || !data.liveId || typeof RTCPeerConnection!=='function';
+    if (snapshot?.session!==data.session) minimumDelay=Infinity;
+    snapshot=data;
+    snapshotAt=performance.now();
+    if (Number.isFinite(data.sentAt)) {
+      // Measure extra delay relative to the fastest snapshot, so the clocks
+      // on the two devices need not agree.
+      const delay=Date.now()-data.sentAt;
+      minimumDelay=Math.min(minimumDelay,delay);
+      snapshotAt-=Math.min(3000,delay-minimumDelay);
+    }
+    checkBuffer();
+  }
+
   async function openTransport(state) {
     const {movie,abort}=state;
-    let socket,peer;
-    function direct() {
-      if (!peer) {
-        state.route='Direct';
-        peer=connection.connect(movie.id,abort.signal);
+    const link=movie.relay ? pendingRelay || warmRelay(signal=>relay.connect(movie,signal)) : null;
+    pendingRelay=null;
+    const group=client.room.members.filter(m=>m.state==='approved' && m.online).length>2;
+    const read=await openMovieRoute({
+      relay:link,signal:abort.signal,slowMs:group?3200:1450,
+      connectDirect:signal=>connection.connect(movie.id,signal),
+      onRoute:route=>{
+        state.route=route;
+        state.speed=state.received=0;
+        state.sampleAt=performance.now();
       }
-      return peer;
-    }
-    if (movie.relay) {
-      try {
-        socket=await relay.connect(movie,abort.signal);
-        state.route='Room relay';
-      } catch {
-        if (abort.signal.aborted) throw abort.signal.reason;
-      }
-    }
-    if (!socket) await direct();
+    });
     return async (start,end,signal)=>{
-      let bytes;
-      if (socket) {
-        const current=socket;
-        try {
-          bytes=await current.read(start,end,signal);
-        } catch (error) {
-          if (signal.aborted || abort.signal.aborted) throw error;
-          socket=null;
-          current.close();
-        }
-      }
-      // Reuse one direct channel on relay failure, retaining the video URL,
-      // already buffered data and playhead for all simultaneous range reads.
-      if (!bytes) bytes=await (await direct()).read(start,end,signal);
+      const bytes=await read(start,end,signal);
       const now=performance.now();
       state.lastProgress=now;
       state.received+=bytes.length;
@@ -271,6 +300,7 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   video.addEventListener('waiting',()=>{
     if (!selected() || watching.buffering || video.seeking || video.paused) return;
     watching.buffering=true;
+    watching.align=true;
     watching.stalls++;
     watching.maxAhead=0;
     watching.startedAt=watching.lastProgress=performance.now();
@@ -285,19 +315,13 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   return {
     get watching(){return Boolean(watching);},
     setOffer,leave,
-    enterCinema(){
-      if (!isHost() && supportsPlayback) prepareMovieRangeWorker().catch(()=>{});
-    },
+    enterCinema:prepareViewer,
     leaveCinema(){
       leave();
       connection.closeHost();
       relay.closeHost();
     },
-    sync(data){
-      adaptive.parentElement.hidden=isHost() || !data.liveId || typeof RTCPeerConnection!=='function';
-      snapshot=data;
-      snapshotAt=performance.now();
-      checkBuffer();
-    }
+    sync:setSnapshot,
+    sendPlayback:connection.sendPlayback
   };
 }

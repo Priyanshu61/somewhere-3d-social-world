@@ -76,11 +76,19 @@ function publish(ws,cipher,getFile) {
 
 function subscribe(ws,cipher,movie) {
   const reads=new Map();
+  let idle;
   const send=(op,index)=>ws.send(JSON.stringify({op,index}));
   const close=()=>{
+    clearTimeout(idle);
     for (const job of reads.values()) job.finish(interrupted());
     ws.close();
   };
+  function watchProgress() {
+    clearTimeout(idle);
+    // The last block in a full queue can take much longer than the first.
+    // Time out the connection only when it stops delivering requested data.
+    if (reads.size) idle=setTimeout(close,12_000);
+  }
   ws.onclose=close;
   ws.onmessage=async ({data})=>{
     try {
@@ -91,7 +99,10 @@ function subscribe(ws,cipher,movie) {
       }
       const index=new DataView(data).getUint32(0);
       const job=reads.get(index);
-      if (job) job.finish(null,await cipher.open(data));
+      if (job) {
+        job.finish(null,await cipher.open(data));
+        watchProgress();
+      }
     } catch { close(); }
   };
   return {
@@ -106,7 +117,7 @@ function subscribe(ws,cipher,movie) {
         function finish(error,bytes) {
           if (reads.get(index)!==job) return;
           reads.delete(index);
-          clearTimeout(timer);
+          if (!reads.size) clearTimeout(idle);
           signal.removeEventListener('abort',abort);
           if (error) reject(error);
           else resolve(bytes);
@@ -115,9 +126,8 @@ function subscribe(ws,cipher,movie) {
           finish(canceled());
           if (ws.readyState===1) send('cancel',index);
         }
-        // A failed relay read can be retried over the direct channel by the caller.
-        const timer=setTimeout(close,12_000);
         reads.set(index,job);
+        if (reads.size===1) watchProgress();
         signal.addEventListener('abort',abort,{once:true});
         send('read',index);
       });

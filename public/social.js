@@ -4,7 +4,7 @@ import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
 import {resolveMedia,sharedURL,clearFileOffer,getOriginalMovie} from './local-media.js?v=original-movie';
 import {canBroadcastMovie,createCinemaStream} from './cinema-stream.js?v=cinema-relay';
-import {createCinemaOriginal,originalMovie} from './cinema-original.js?v=cinema-relay';
+import {createCinemaOriginal,originalMovie} from './cinema-original.js?v=cinema-route';
 import {togglePanel,setPanel} from './hud.js';
 import * as world from './world-v3.js';
 import {client,startRooms} from './rooms.js';
@@ -605,8 +605,10 @@ function sendSnapshot() {
   if (guest || !currentMedia || !client.connected) return;
   const playback = media.ended ? 'ended' : media.seeking ? 'seeking' :
     media.paused ? 'paused' : hostWaiting || media.readyState<3 ? 'buffering' : 'playing';
-  send({type:'media-state', ...currentMedia, url:sharedURL(currentMedia.url), time:media.currentTime,
-    playback, paused:media.paused, loop:media.loop, seek:seekRevision, revision:++mediaRevision, session:mediaSession});
+  const state={type:'media-state', ...currentMedia, url:sharedURL(currentMedia.url), time:media.currentTime,
+    playback, paused:media.paused, loop:media.loop, seek:seekRevision, revision:++mediaRevision, session:mediaSession};
+  cinemaOriginal.sendPlayback(currentMedia.original?.id,state);
+  send(state);
 }
 
 function receiveMedia(data) {
@@ -754,6 +756,7 @@ media.addEventListener('seeking',()=>{
 });
 setInterval(sendSnapshot,2000);
 media.onwaiting=()=>{
+  if (currentMedia?.originalViewer && media.seeking) return;
   if (!cinemaStream.watching) $('#playbackstatus').textContent=currentMedia?.originalViewer ?
     'Refilling the original-quality buffer…' : 'Buffering…';
 };

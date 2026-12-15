@@ -39,7 +39,7 @@ function waitForCapacity(channel,signal) {
   });
 }
 
-export function createOriginalMoviePeer({client,inCinema,getSource,onDisconnect=()=>{}}) {
+export function createOriginalMoviePeer({client,inCinema,getSource,onDisconnect=()=>{},onPlayback=()=>{}}) {
   let viewer=null;
   const hosting=new Map();
   const isHost=()=>!!client.user && client.room?.hostId===client.user.id;
@@ -152,12 +152,30 @@ export function createOriginalMoviePeer({client,inCinema,getSource,onDisconnect=
     });
   }
 
+  // When a direct route is in use, deliver controls on that route too. A
+  // delayed room snapshot cannot override a more recent play/pause or seek.
+  function sendPlayback(movie,data) {
+    if (!hosting.size || !movie || !isHost() || !inCinema()) return;
+    const {session,revision,seek,time,loop,paused,playback}=data;
+    for (const peer of hosting.values()) {
+      if (peer.open && peer.movie===movie && sameRoom(peer)) {
+        sendControl(peer,{op:'playback',session,revision,seek,time,loop,paused,playback,sentAt:Date.now()});
+      }
+    }
+  }
+
   function receiveBytes(peer,message) {
     if (typeof message==='string') {
-      if (message.length>128) return;
+      if (message.length>320) return;
       try {
-        const {op,id}=JSON.parse(message);
+        const {op,id,session,revision,seek,time,loop,paused,playback,sentAt}=JSON.parse(message);
         if (op==='error' && validRequestId(id)) finishRead(peer,id,unavailable());
+        if (op==='playback' && validMovieId(session) && Number.isSafeInteger(revision) &&
+            Number.isSafeInteger(seek) && Number.isFinite(time) && time>=0 &&
+            typeof loop==='boolean' && typeof paused==='boolean' && Number.isSafeInteger(sentAt) &&
+            ['playing','paused','ended','buffering','seeking'].includes(playback)) {
+          onPlayback(peer.movie,{session,revision,seek,time,loop,paused,playback,sentAt});
+        }
       } catch {}
       return;
     }
@@ -369,5 +387,5 @@ export function createOriginalMoviePeer({client,inCinema,getSource,onDisconnect=
     for (const peer of hosting.values()) if (!sameRoom(peer)) end(peer,unavailable());
   });
 
-  return {connect,close,closeHost};
+  return {connect,close,closeHost,sendPlayback};
 }
