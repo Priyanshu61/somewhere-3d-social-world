@@ -94,6 +94,15 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
     relay.closeHost();
     offer=movie;
     snapshot=null;
+    // Establish the host route and fetch the guest service worker while the
+    // viewer is choosing how to watch. No movie bytes move until a request.
+    if (movie && inCinema()) {
+      if (isHost()) {
+        if (client.room.members.some(m=>m.id!==client.user.id && m.online && m.state==='approved')) {
+          relay.prepareHost(movie.id);
+        }
+      } else if (supportsPlayback) prepareMovieRangeWorker().catch(()=>{});
+    }
     render();
   }
 
@@ -276,6 +285,9 @@ export function createCinemaOriginal({client,video,inCinema,getSource,attach,det
   return {
     get watching(){return Boolean(watching);},
     setOffer,leave,
+    enterCinema(){
+      if (!isHost() && supportsPlayback) prepareMovieRangeWorker().catch(()=>{});
+    },
     leaveCinema(){
       leave();
       connection.closeHost();

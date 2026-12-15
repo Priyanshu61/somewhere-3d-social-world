@@ -13,25 +13,26 @@ export function prepareMovieRangeWorker() {
   }
   const workers = navigator.serviceWorker;
   if (!prepared) {
-    prepared = workers.register(workerURL,{scope:'/',updateViaCache:'none'})
-      .then(() => new Promise((resolve,reject) => {
-        const timer = setTimeout(() => {
-          workers.removeEventListener('controllerchange',check);
-          reject(Error('Reload Somewhere to enable original-quality playback.'));
-        }, 10_000);
-        function check() {
-          if (workers.controller?.scriptURL!==workerURL.href) return;
-          clearTimeout(timer);
-          workers.removeEventListener('controllerchange',check);
-          resolve();
-        }
-        workers.addEventListener('controllerchange',check);
-        check();
-      }))
-      .catch(error => {
-        prepared = null;
-        throw error;
-      });
+    prepared = new Promise((resolve,reject) => {
+      // Registration itself can hang on a slow network, before a controller
+      // exists. Bound both phases, and reuse a working controller immediately.
+      const timer = setTimeout(() => finish(Error('The cinema player took too long to load.')), 22_000);
+      function finish(error) {
+        clearTimeout(timer);
+        workers.removeEventListener('controllerchange',check);
+        if (error) reject(error);
+        else resolve();
+      }
+      function check() {
+        if (workers.controller?.scriptURL===workerURL.href) finish();
+      }
+      workers.addEventListener('controllerchange',check);
+      check();
+      workers.register(workerURL,{scope:'/',updateViaCache:'none'}).then(check,finish);
+    }).catch(error => {
+      prepared = null;
+      throw error;
+    });
   }
   return prepared;
 }

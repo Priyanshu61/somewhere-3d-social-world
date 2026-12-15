@@ -16,7 +16,7 @@ function openSocket(room,movie,signal) {
     const ws=new WebSocket(url);
     ws.binaryType='arraybuffer';
     const stop=()=>{ws.close();reject(interrupted());};
-    const timer=setTimeout(stop,5000);
+    const timer=setTimeout(stop,15_000);
     signal.addEventListener('abort',stop,{once:true});
     ws.onopen=()=>{
       clearTimeout(timer);
@@ -144,24 +144,26 @@ export function createMovieRelay({client,inCinema,getSource}) {
     ws.onclose=()=>{if (host===state) closeHost();};
     publish(ws,cipher,()=>currentFile(state));
   }
+  function prepareHost(movieId) {
+    const movie=client.connected && inCinema() && getSource(movieId);
+    if (!movie || client.room?.hostId!==client.user?.id) return null;
+    if (host?.movie!==movie) {
+      closeHost();
+      const state=host={movie,room:client.room.id,secret:newRoomKey(),stop:new AbortController()};
+      state.ready=serve(state).catch(()=>{if (host===state) closeHost();});
+    }
+    return host;
+  }
   async function handleRequest({detail:{data,from}}) {
     if (data?.type!==routeType || data.action!=='request' || !client.connected ||
         data.to!==client.user?.id || data.to!==client.room?.hostId ||
         !client.room.members.some(m=>m.id===from && m.state==='approved') ||
         typeof data.link!=='string' || !/^[a-f0-9-]{36}$/.test(data.link)) return;
-    const movie=inCinema() && getSource(data.movie);
+    const state=prepareHost(data.movie);
     let secret=null;
-    if (movie) {
-      if (host?.movie!==movie) {
-        closeHost();
-        host={movie,room:client.room.id,secret:newRoomKey(),stop:new AbortController()};
-        host.ready=serve(host);
-      }
-      const state=host;
-      try {
-        await state.ready;
-        if (currentFile(state)) secret=state.secret;
-      } catch { if (host===state) closeHost(); }
+    if (state) {
+      await state.ready;
+      if (currentFile(state)) secret=state.secret;
     }
     if (client.room?.hostId===data.to) {
       await client.send({type:routeType,action:'ready',to:from,link:data.link,movie:data.movie,secret}).catch(()=>{});
@@ -178,7 +180,7 @@ export function createMovieRelay({client,inCinema,getSource}) {
     // it out of the WebSocket URL, the relay packets and server storage.
     const secret=await new Promise((resolve,reject)=>{
       const expired=()=>finish(null);
-      const timer=setTimeout(expired,6000);
+      const timer=setTimeout(expired,20_000);
       function finish(value) {
         clearTimeout(timer);
         signal.removeEventListener('abort',expired);
@@ -199,5 +201,5 @@ export function createMovieRelay({client,inCinema,getSource}) {
     const ws=await openSocket(room,movie.id,signal);
     return subscribe(ws,cipher,movie);
   }
-  return {connect,closeHost};
+  return {connect,prepareHost,closeHost};
 }

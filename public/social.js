@@ -531,7 +531,7 @@ function updateMediaVenue() {
   if (venue!=='cinema') {
     cinemaStream.leave();
     cinemaOriginal.leaveCinema();
-  }
+  } else if (guest) cinemaOriginal.enterCinema();
   document.body.dataset.mediaVenue = world.mediaVenue() || '';
   window.dispatchEvent(new Event('media-venue-change'));
   if (!$('#activity').hidden) openMenu();
