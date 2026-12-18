@@ -1,5 +1,5 @@
 import {createGameSounds} from './game-sounds.js?v=voice-cast';
-import {createNpcDialogue} from './npc-dialogue.js?v=voice-cast';
+import {createNpcDialogue} from './npc-dialogue.js?v=tailored';
 import {npcTopics} from './npc-lines.js';
 import {createParkAudio,parkSongAt} from './park-music.js?v=park-audio';
 import './voice.js?v=mic-input';
@@ -63,7 +63,7 @@ gameVolume.oninput = npcVoices.onchange = ()=>applyGameAudioSettings(true);
 function unlockGameAudio(event) {
   if (!event.isTrusted) return;
   gameAudioUnlocked = true;
-  gameSounds.unlock();
+  gameSounds.unlock().then(ready=>{if (ready) npcDialogue.prepareGreetings();});
   world.unlockVehicleEffects();
 }
 window.addEventListener('click',unlockGameAudio,true);

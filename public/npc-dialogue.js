@@ -16,6 +16,8 @@ function mouthLevel(context, buffer, started) {
 export function createNpcDialogue({caption,getContext,animate}) {
   let enabled = true, volume = .3, active = null;
   const clips = new Map();
+  const greetings = new Map();
+  let prepared = false;
 
   function silence() {
     if (!active) return;
@@ -63,23 +65,51 @@ export function createNpcDialogue({caption,getContext,animate}) {
     } catch { line.utterance = null; }
   }
 
+  async function decode(context,file,controller,timeoutMs) {
+    const timeout = setTimeout(()=>controller.abort(),timeoutMs);
+    try {
+      const response = await fetch('./assets/npc/'+file+'.mp3',{signal:controller.signal});
+      if (!response.ok) throw Error('Speech clip unavailable');
+      const buffer = await context.decodeAudioData(await response.arrayBuffer());
+      // Bound decoded audio memory on phones. The HTTP cache keeps the rest.
+      if (clips.size>=8 && !clips.has(file)) clips.delete(clips.keys().next().value);
+      clips.set(file,buffer);
+      return buffer;
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+
+  // Prepare just the first lines while the player is still in the lobby.
+  // Compiling a new character's shaders can delay fetch callbacks at venue entry.
+  function prepareGreetings() {
+    const context = getContext();
+    if (prepared || !enabled || !volume || context?.state!=='running') return;
+    prepared = true;
+    for (const venue of Object.keys(npcLines)) {
+      const file = venue+'-hello';
+      if (clips.has(file)) continue;
+      const pending = decode(context,file,new AbortController(),6000)
+        .catch(()=>null).finally(()=>greetings.delete(file));
+      greetings.set(file,pending);
+    }
+  }
+
   async function play(line, file) {
     const context = getContext();
     if (!context || context.state!=='running') return fallback(line);
     try {
       let buffer = clips.get(file);
+      if (!buffer && greetings.has(file)) {
+        buffer = await greetings.get(file);
+        if (line.cancelled || active!==line) return;
+        if (!buffer) return fallback(line);
+      }
       if (!buffer) {
         const controller = line.controller = new AbortController();
-        const timeout = setTimeout(()=>controller.abort(),2500);
         try {
-          const response = await fetch('./assets/npc/'+file+'.mp3',{signal:controller.signal});
-          if (!response.ok) throw Error('Speech clip unavailable');
-          buffer = await context.decodeAudioData(await response.arrayBuffer());
-          // Bound decoded audio memory on phones. The HTTP cache keeps the rest.
-          if (clips.size>=8) clips.delete(clips.keys().next().value);
-          clips.set(file,buffer);
+          buffer = await decode(context,file,controller,file.endsWith('-hello')?6000:2500);
         } finally {
-          clearTimeout(timeout);
           line.controller = null;
         }
       }
@@ -119,12 +149,13 @@ export function createNpcDialogue({caption,getContext,animate}) {
     caption.replaceChildren(label,document.createTextNode(words));
     caption.hidden = false;
     animate(speaker,()=>line.level(),key==='hello' || key==='back');
-    expire(line,Math.max(3400,words.split(/\s+/).length*420));
+    const waiting = key==='hello' && enabled && volume && !clips.has(venue+'-hello');
+    expire(line,Math.max(waiting?7000:3400,words.split(/\s+/).length*420));
     if (enabled && volume) play(line,venue+'-'+key);
   }
 
   return {
-    speak, stop,
+    speak, stop, prepareGreetings,
     setEnabled(value) {
       enabled = Boolean(value);
       if (!enabled) silence();

@@ -61,3 +61,35 @@ test('leaving a venue discards even a clip already being decoded, and mute prese
   voice.speak('park','constructor');
   assert.equal(request.mock.callCount(),1);
 });
+
+test('venue greetings share the lobby preload and never play after leaving', async t=>{
+  globalThis.document={hidden:false,createElement:()=>({}),createTextNode:words=>words};
+  globalThis.window={};
+  t.after(()=>{delete globalThis.document;delete globalThis.window;});
+  const ready=Promise.withResolvers();
+  const fetches=t.mock.method(globalThis,'fetch',async()=>({ok:true,arrayBuffer:()=>ready.promise}));
+  let starts=0;
+  const context={
+    state:'running',currentTime:0,decodeAudioData:async()=>({duration:3}),
+    createBufferSource:()=>({connect(){},disconnect(){},stop(){},start(){starts++;}}),
+    createGain:()=>({gain:{},connect(){},disconnect(){}})
+  };
+  const voice=createNpcDialogue({
+    caption:{replaceChildren(){}},getContext:()=>context,animate(){}
+  });
+  t.after(()=>voice.stop());
+  voice.setEnabled(false);
+  voice.prepareGreetings();
+  assert.equal(fetches.mock.callCount(),0);
+  voice.setEnabled(true);
+  voice.prepareGreetings();
+  voice.prepareGreetings();
+  voice.speak('restaurant','hello');
+  voice.stop();
+  ready.resolve(new ArrayBuffer(1));
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(starts,0);
+  voice.speak('restaurant','hello');
+  assert.equal(starts,1);
+  assert.equal(fetches.mock.callCount(),Object.keys(npcLines).length);
+});
