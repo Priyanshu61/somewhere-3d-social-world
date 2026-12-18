@@ -38,7 +38,7 @@ If you enjoy the project, star the repository and share the [live app](https://s
 - Engine sounds respond to throttle and distance. The convertible and motorcycle have different engine notes and exhaust effects. Adjust sound under **Settings → Game audio**.
 - Collect the jetpack at **Sunset River**. Hold **Space** to climb, use **WASD** to fly, and hold **Shift** to descend. On touch screens, use **Rise** and **Descend**.
 
-Open **Settings → Character** to choose a model, body build, skin tone, hairstyle, and hair color. Pick a top, outfit color, pants, and shoes under **Wardrobe**. Your choices save to your guest profile and update for friends in the room.
+Open **Settings → Character** and drag the preview to turn your character. Switch between **Face** and **Full outfit** to see your changes up close. Choose a model, build, skin tone, hairstyle, and hair color. Under **Wardrobe**, pick a varsity jacket, hoodie, or blazer, then match the color, pants, and shoes. **Classic** keeps the original simplified character. Your choices save to your guest profile and update for friends in the room.
 
 ## Media sharing
 

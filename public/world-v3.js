@@ -8,14 +8,15 @@ import {OutputPass} from 'three/addons/postprocessing/OutputPass.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from './vendor/RoundedBoxGeometry.js';
 import {makeSky,makeHill,makeTerrainMaterial,makeVegetation} from './scenery.js?v=coast';
-import {animateAvatar,turnToward} from './avatar-motion.js?v=characters';
-import {buildParkBand,stageOffset} from './venue-life.js?v=voice-cast';
-import {buildDiningRoom} from './dining.js?v=voice-cast';
+import {animateAvatar,turnToward} from './avatar-motion.js?v=tailored';
+import {buildParkBand,stageOffset} from './venue-life.js?v=tailored';
+import {buildDiningRoom} from './dining.js?v=tailored';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
 import {dressVillage} from './street-detail.js';
 import {attachAvatarDetails} from './avatar-detail.js';
-import {avatarPresets,clearAvatarPreset,showAvatarPreset} from './avatar-presets.js';
+import {createPreview} from './avatar-preview.js';
+import {avatarPresets,clearAvatarPreset,showAvatarPreset,updateAvatarPreset} from './avatar-presets.js';
 import {bodyShapes,defaultAppearance,hairColors,hairStyles,outfitColors,pantColors,shoeColors,skinTones,topStyles,updateWardrobe} from './avatar-wardrobe.js';
 import {buildFrontiers} from './world-frontiers.js';
 import {onBoardwalk} from './coast.js';
@@ -258,6 +259,27 @@ const appearanceOptions={
  top:topStyles,outfit:Object.keys(outfitColors),pants:Object.keys(pantColors),shoes:Object.keys(shoeColors)
 };
 const npcActors = new Map();
+const contactMap=(()=>{
+  const tile=document.createElement('canvas');
+  tile.width=tile.height=96;
+  const c=tile.getContext('2d'),fade=c.createRadialGradient(48,48,2,48,48,48);
+  fade.addColorStop(0,'rgba(255,255,255,.56)');
+  fade.addColorStop(.5,'rgba(255,255,255,.23)');
+  fade.addColorStop(1,'rgba(255,255,255,0)');
+  c.fillStyle=fade;
+  c.fillRect(0,0,96,96);
+  return new T.CanvasTexture(tile);
+})();
+const contactMaterial=new T.MeshBasicMaterial({
+  color:0x181013,map:contactMap,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1
+});
+const cast = {
+  cafe:{preset:'man',hair:'swept',hairColor:'black',skin:'warm',body:'slim',pants:'tailored',shoes:'boots'},
+  restaurant:{preset:'woman',hair:'bun',hairColor:'brown',skin:'deep',pants:'tailored',shoes:'dress'},
+  park:{preset:'man',hair:'curly',hairColor:'brown',skin:'deep',body:'broad',top:'jacket',outfit:'gold'},
+  keys:{preset:'woman',hair:'swept',hairColor:'auburn',skin:'light',top:'casual',outfit:'violet',pants:'tailored'},
+  drums:{preset:'man',hair:'bun',hairColor:'black',skin:'light',top:'casual',outfit:'teal',pants:'light'}
+};
 function avatar(color,{backpack=true,apron,speaker}={}) {
  const root=new T.Group(), g=new T.Group();
  root.add(g);
@@ -319,19 +341,19 @@ function avatar(color,{backpack=true,apron,speaker}={}) {
  root.userData={rig:g,head:headRig,limbs,eyes,mouth,smile,cloth,skin,hairMaterial,hairGroups,
   appearance:{...defaultAppearance},waveUntil:0,stride:0,idleOffset:Math.random()*6};
  attachAvatarDetails({box,sphere,mesh},root,{backpack,apron});
+ const classicModel=new T.Group();
+ classicModel.add(...g.children);
+ g.add(classicModel);
+ root.userData.classicModel=classicModel;
+ const contact=new T.Mesh(new T.PlaneGeometry(.97,.68),contactMaterial);
+ contact.rotation.x=-Math.PI/2;
+ contact.position.y=.008;
+ root.add(contact);
+ root.userData.contact=contact;
  if (speaker) {
    npcActors.set(speaker,root);
-   const style = {restaurant:'bun',park:'curly',keys:'bun',drums:'curly'}[speaker];
-   if (style) {
-     hairGroups.swept.visible=false;
-     hairGroups[style].visible=true;
-   }
- }
- if (backpack) {
-  const classicModel=new T.Group();
-  classicModel.add(...g.children);
-  g.add(classicModel);
-  root.userData.classicModel=classicModel;
+   Object.assign(root.userData,{speaker,apron});
+   customize(cast[speaker],root);
  }
  return root;
 }
@@ -360,11 +382,10 @@ export function customize(value,actor=me) {
   classicWardrobe?.shoes.color.setHex(shoeColors[appearance.shoes]);
   for (const [key,hair] of Object.entries(hairGroups)) hair.visible=key===appearance.hair;
   if (appearance.preset!==previousPreset) {
-    const applied=showAvatarPreset(actor,appearance.preset);
-    if (actor===me) return applied;
+    return showAvatarPreset(actor,appearance.preset);
   } else if (state.model) updateWardrobe(state.model,appearance);
 }
-export function previewAvatar(){yaw=me.rotation.y;pitch=.12;distance=3.5;immersive=false;snapCamera=true}
+export function previewAvatar(){yaw=me.rotation.y;pitch=.095;distance=3.1;immersive=false;snapCamera=true}
 export function wave(mine=true,id='friend'){const g=mine?me:remotes.get(id)?.avatar;if(g)g.userData.waveUntil=performance.now()+2500}
 const remotes=new Map(), keys=new Set();
 const velocity=new T.Vector3(), direction=new T.Vector3(), up=new T.Vector3(0,1,0);
@@ -372,7 +393,8 @@ const spawn=new T.Vector3(-16,0,6.5);
 const paceKeys=new Set(['w','a','s','d','arrowup','arrowdown','arrowleft','arrowright']);
 const groundedGravity=17.5;
 let remote=null, seatId=null, host=true, goal=null, last=0, netTime=0;
-let yaw=0, pitch=.26, distance=6.5, dragging=false, immersive=false, snapCamera=false;
+const followDistance=4.75;
+let yaw=0, pitch=.22, distance=followDistance, dragging=false, immersive=false, snapCamera=true;
 let jumpHeight=0, jumpSpeed=0, landing=0, pace=0, landedForAudio=false;
 
 const venueObjects={scene,box,cyl,sphere,mesh,sign,avatar,obstacle};
@@ -407,7 +429,7 @@ const travel=createTravel({scene,me,keys,frontiers,blocked,
     me.rotation.y=angle;
     yaw=angle+Math.PI;
     pitch=activeRealm==='Sea Beach'?.14:.26;
-    distance=travel.riding?8:6.5;
+    distance=travel.riding?8:followDistance;
     snapCamera=true;
   },
   portalEffect(){
@@ -525,8 +547,8 @@ export function choose(id) {
 
 export function reset() {
   yaw=0;
-  pitch=.26;
-  distance=6.5;
+  pitch=.22;
+  distance=followDistance;
   immersive=false;
   snapCamera=true;
 }
@@ -875,6 +897,23 @@ map.onclick=event=>{
   choose(closest);
 };
 
+function floorAt({x,z}) {
+  if (onBoardwalk(x,z)) return .205;
+  if (Math.abs(x)>65 || Math.abs(z)>65) return 0;
+  const venue=currentVenue(x,z);
+  if (venue && venue!=='park') return .18;
+  for (const place of Object.values(destinations)) {
+    if (Math.abs(x-place.x)<=6.5 && Math.abs(z-place.z)<=6.5) {
+      if (place===destinations.park && (Math.abs(x-place.x)<1.45 || Math.abs(z-place.z)<.9)) return .113;
+      return .095;
+    }
+  }
+  const street=Math.abs(z)<=55?Math.min(Math.abs(x-30),Math.abs(x+30),Math.abs(x)):Infinity;
+  const cross=Math.abs(x)<=37?Math.min(Math.abs(z+24),Math.abs(z-3),Math.abs(z-30)):Infinity;
+  if (Math.abs(street-4)<=.5 || Math.abs(cross-4)<=.5) return .09;
+  return Math.min(street,cross)<3.5?.024:-.05;
+}
+
 function updatePlayer(dt,time) {
   const seated=seatId!==null;
   const oldX=me.position.x, oldZ=me.position.z, oldY=jumpHeight;
@@ -920,7 +959,7 @@ function updatePlayer(dt,time) {
   const speed=dt>0?Math.hypot(me.position.x-oldX,me.position.z-oldZ)/dt:0;
   if (!travel.riding) pace=Math.round(speed*10)/10;
   const localPose=travel.riderPose(me);
-  const ground=onBoardwalk(me.position.x,me.position.z) ? .205 : 0;
+  const ground=floorAt(me.position);
   animateAvatar(me,{seated,speed,ground,ride:localPose,airborne:jumpHeight>0,flying:travel.jetpack && jumpHeight>0,rising:jumpSpeed>0 || keys.has(' '),landing},dt,time);
   if (localPose) travel.riderPose(me);
 
@@ -936,7 +975,7 @@ function updatePlayer(dt,time) {
   for (const [id,{state,avatar:actor}] of remotes) {
     const ride=travel.riderPose(actor,id);
     const airborne=actor.position.y>.06;
-    const ground=onBoardwalk(actor.position.x,actor.position.z) ? .205 : 0;
+    const ground=floorAt(actor.position);
     animateAvatar(actor,{seated:state.seat!==null,speed:state.pace ?? 0,ground,ride,airborne,
       flying:state.jetpack && airborne,rising:false},dt,time);
     if (ride) travel.riderPose(actor,id);
@@ -951,7 +990,7 @@ function updateCamera(dt) {
     yaw+=delta*(1-Math.exp(-dt*3.5));
   }
   const zoom=travel.riding ? distance+Math.min(2,Math.abs(travel.speed)*.1) : distance;
-  const target=me.position.clone().add(new T.Vector3(0,travel.riding ? 1.25 : seatId===null ? 1.55 : 1.2,0));
+  const target=me.position.clone().add(new T.Vector3(0,travel.riding ? 1.25 : seatId===null ? 1.32 : 1.2,0));
   const desired=target.clone().add(new T.Vector3(Math.sin(yaw)*zoom*Math.cos(pitch),Math.sin(pitch)*zoom,Math.cos(yaw)*zoom));
   if (immersive) {
     const fitted=Math.max((9.6*screen.scale.x)/(2*Math.tan(camera.fov*Math.PI/360)*camera.aspect*.84),
@@ -996,12 +1035,14 @@ function updateNpcSpeech(time) {
   actor.getWorldPosition(speakerPoint);
   const bearing = Math.atan2(me.position.x-speakerPoint.x,me.position.z-speakerPoint.z)-actor.rotation.y;
   head.rotation.y = T.MathUtils.clamp(Math.atan2(Math.sin(bearing),Math.cos(bearing)),-.45,.45);
+  updateAvatarPreset(actor);
   // Keep subtitles readable even if the player turns away from the character.
   speakerPoint.y += 2.38;
   speakerPoint.project(camera);
   const x=(speakerPoint.x*.5+.5)*innerWidth, y=(.5-speakerPoint.y*.5)*innerHeight;
+  const margin=document.body.classList.contains('focus-world')?110:180;
   const visible = speakerPoint.z<1 && speakerPoint.z>-1 && x>186 && x<innerWidth-186 &&
-    y>166 && y<innerHeight-115;
+    y>margin && y<innerHeight-115;
   npcCaption.classList.toggle('anchored',visible);
   if (visible) {
     npcCaption.style.setProperty('--npc-x',Math.round(x)+'px');
@@ -1034,6 +1075,7 @@ new ResizeObserver(()=>{
   composer.setSize(w,h);
 }).observe($('#world'));
 
+const drawPreview=createPreview(renderer,indoorReflections,avatar,customize);
 function frame(time) {
   requestAnimationFrame(frame);
   const dt=Math.min((time-last)/1000,.04)||.016;
@@ -1117,12 +1159,14 @@ function frame(time) {
     if (time-lastMovieDraw<interval-1) return;
     lastMovieDraw=time;
   }
+  drawPreview(me.userData.appearance);
   if (!movieRendering && !waitingForMovie && graphicsPreset==='high') composer.render();
   else renderer.render(scene,camera);
 }
 camera.position.set(-16,3.5,13);
 requestAnimationFrame(frame);
 window.somewhereDiagnostics=()=>({
+  cast:Object.fromEntries([...npcActors].map(([name,{userData:s}])=>[name,s.model?.preset||'classic'])),
   npc:speakingNpc && {speaker:speakingNpc.speaker,mouth:speakingNpc.openness},
   player:{...getState(),meal:me.userData.meal?.style || null}, friend:remote,
   peers:[...remotes].map(([id,person])=>({id,...person.state,meal:person.avatar.userData.meal?.style || null})),

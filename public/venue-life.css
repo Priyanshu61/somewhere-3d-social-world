@@ -204,7 +204,7 @@ body:has(#activity:not([hidden]) .venue-menu:not([hidden]) .npc-topics:not([hidd
   position: fixed;
   z-index: 8;
   left: 50%;
-  top: 34%;
+  top: 70%;
   transform: translate(-50%,-50%);
   width: max-content;
   max-width: min(360px, calc(100vw - 44px));

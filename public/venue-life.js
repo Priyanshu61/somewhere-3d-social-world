@@ -1,5 +1,6 @@
 import * as T from 'three';
-import {animateAvatar} from './avatar-motion.js?v=shared-dining';
+import {animateAvatar,reachPalm} from './avatar-motion.js?v=tailored';
+import {updateAvatarPreset} from './avatar-presets.js';
 
 function group(parent, x=0, y=0, z=0) {
   const node = new T.Group();
@@ -38,7 +39,7 @@ export function buildParkBand({scene,box,cyl,sphere,sign,avatar,obstacle}, park)
   const drummer = avatar(0x397a78,{backpack:false,speaker:'drums'});
   stage.add(guitarist,keys,drummer);
   guitarist.position.set(-1.74,.45,.02);
-  keys.position.set(.04,.45,-.31);
+  keys.position.set(.04,.45,-.10);
   drummer.position.set(1.79,.45,-.12);
   guitarist.rotation.y=.18;
   keys.rotation.y=.04;
@@ -66,31 +67,48 @@ export function buildParkBand({scene,box,cyl,sphere,sign,avatar,obstacle}, park)
   drumSkin.rotation.x=Math.PI/2;
   cyl(.22,.17,0x9f5233,1.48,1.28,.39,stage);
   cyl(.2,.02,0xe4d3b9,1.48,1.375,.39,stage);
+  cyl(.023,.81,0x4d564c,1.48,.82,.39,stage);
   cyl(.024,.99,0x4d564c,2.17,.945,.46,stage);
   const cymbal = cyl(.25,.026,0xe1b858,2.17,1.46,.46,stage);
-  drummer.userData.limbs.forEach(({elbow}) => {
-    const stick = cyl(.012,.31,0xe5c49a,0,-.22,.185,elbow);
-    stick.rotation.x = Math.PI / 2;
-  });
+  const sticks=drummer.userData.limbs.map(()=>cyl(.009,.31,0xe5c49a,0,0,0,stage));
+  const tip=new T.Vector3();
 
   return (beat,dt,time) => {
     const tap = Math.sin(beat * 2 * Math.PI);
     for (const performer of [guitarist,keys,drummer]) {
       animateAvatar(performer,{},dt,time);
-      performer.userData.rig.rotation.z += Math.sin(beat*Math.PI) * .04;
+      performer.userData.rig.rotation.z = Math.sin(beat*Math.PI+performer.position.x*.42)*.037;
     }
     const [strum,fret] = guitarist.userData.limbs;
-    strum.arm.rotation.x = -.95 + tap*.24;
+    strum.arm.rotation.x = -.28 + tap*.14;
+    strum.arm.rotation.z = .20;
     strum.elbow.rotation.x = -.82;
-    fret.arm.rotation.x = -.79;
-    fret.elbow.rotation.x = -.92 + Math.sin(beat*Math.PI/2)*.14;
+    fret.arm.rotation.x = -.46;
+    fret.arm.rotation.z = .30;
+    fret.elbow.rotation.x = -1.32 + Math.sin(beat*Math.PI/2)*.12;
+    reachPalm(guitarist,0,.022,1.063+tap*.049,.404);
+    const slide=.41+.068*Math.sin(beat*Math.PI/2);
+    reachPalm(guitarist,1,.04+slide*.825,1.07+slide*.565,.348);
     keys.userData.limbs.forEach(({arm,elbow},index) => {
-      arm.rotation.x = -.75;
-      elbow.rotation.x = -1.17 + Math.sin(beat*2*Math.PI + index*Math.PI/2)*.19;
+      const touch=Math.sin(beat*2*Math.PI+index*Math.PI/2);
+      if (reachPalm(keys,index,(index?.19:-.19)+.063*Math.cos(beat*2+index),1.18+touch*.027,.413)) return;
+      arm.rotation.x = -.65;
+      elbow.rotation.x = -.65 + Math.sin(beat*2*Math.PI + index*Math.PI/2)*.15;
     });
     drummer.userData.limbs.forEach(({arm,elbow},index) => {
-      arm.rotation.x = -.68;
-      elbow.rotation.x = -.83 + Math.sin(beat*2*Math.PI+index*Math.PI)*.41;
+      const strike=Math.sin(beat*2*Math.PI+index*Math.PI);
+      if (reachPalm(drummer,index,index?.32:-.29,1.144-.071*strike,index?.34:.29)) return;
+      arm.rotation.x = -.38;
+      elbow.rotation.x = -.66 + Math.sin(beat*2*Math.PI+index*Math.PI)*.35;
+    });
+    for (const performer of [guitarist,keys,drummer]) updateAvatarPreset(performer);
+    sticks.forEach((stick,i)=>{
+      const hand=drummer.userData.model?.bones.get(i===0?'rightHand':'leftHand');
+      const elbow=drummer.userData.limbs[i].elbow;
+      const position=hand ? hand.getWorldPosition(tip) : elbow.localToWorld(tip.set(0,-.24,0));
+      stick.position.copy(stage.worldToLocal(position));
+      stick.rotation.x=2.02+Math.sin(beat*2*Math.PI+i*Math.PI)*.33;
+      stick.translateY(hand?.212:.16);
     });
     cymbal.rotation.z = tap * .034;
   };

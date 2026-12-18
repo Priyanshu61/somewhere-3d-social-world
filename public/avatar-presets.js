@@ -6,8 +6,8 @@ import {makeWardrobe,updateWardrobe} from './avatar-wardrobe.js';
 export const avatarPresets=Object.freeze(['man','woman','classic']);
 
 const models={
-  man:{file:'./assets/avatar-man.glb',scale:1.085},
-  woman:{file:'./assets/avatar-woman.glb',scale:1.10}
+  man:{file:'./assets/avatar-man.glb?v=expressions',scale:1.085},
+  woman:{file:'./assets/avatar-woman.glb?v=expressions',scale:1.10}
 };
 const loader=new GLTFLoader();
 const pending=new Map();
@@ -63,8 +63,25 @@ function makeModel(template,actor,preset) {
     const basis=bone.getWorldQuaternion(new T.Quaternion());
     return {bone,driver,basis,inverse:basis.clone().invert(),rest:bone.quaternion.clone()};
   });
-  const wardrobe=makeWardrobe(object,bones.get('head'),preset);
-  return {object,joints,expressions,preset,wardrobe,scale:models[preset].scale};
+  const fingers=[];
+  for (const [hand,sign] of [['right',1],['left',-1]]) {
+    const axis=new T.Vector3(0,0,sign).applyQuaternion(
+      bones.get(hand+'Hand').getWorldQuaternion(new T.Quaternion()).invert());
+    for (const [i,digit] of ['Index','Middle','Ring','Little'].entries()) {
+      for (const part of ['Proximal','Intermediate','Distal']) {
+        const bone=bones.get(hand+digit+part);
+        if (bone) fingers.push({bone,axis,sign,weight:(part==='Intermediate'?1:.54)*(.81+.14*i)});
+      }
+    }
+  }
+  const anchor=name=>bones.get(name).getWorldPosition(new T.Vector3());
+  const arms=['right','left'].map(side=>{
+    const shoulder=anchor(side+'UpperArm'),elbow=anchor(side+'LowerArm');
+    const upper=elbow.clone().sub(shoulder),lower=anchor(side+'Hand').sub(elbow);
+    return {shoulder,a:upper.length(),b:lower.length()+.086,upper:upper.normalize(),lower:lower.normalize()};
+  });
+  const wardrobe=makeWardrobe(object,bones,preset,actor.speaker);
+  return {object,joints,bones,fingers,arms,expressions,preset,wardrobe,apron:actor.apron,scale:models[preset].scale};
 }
 
 export function clearAvatarPreset(actor) {
@@ -73,9 +90,9 @@ export function clearAvatarPreset(actor) {
   const model=state.model;
   if (model) {
     model.object.removeFromParent();
-    for (const material of model.wardrobe.materials) material.dispose();
     const skeletons=new Set();
     model.object.traverse(node=>{if (node.isSkinnedMesh) skeletons.add(node.skeleton);});
+    model.wardrobe.dispose();
     for (const skeleton of skeletons) skeleton.dispose();
   }
   state.model=null;
@@ -97,13 +114,16 @@ export async function showAvatarPreset(actor,preset) {
     state.classicModel.visible=false;
     updateAvatarPreset(actor);
     return true;
-  } catch {
+  } catch (error) {
+    if (state.modelRequest!==request) return false;
+    console.warn('Character unavailable',error);
+    clearAvatarPreset(actor);
     return false;
   }
 }
 
 export function updateAvatarPreset(actor) {
-  const {model,eyes,mouth}=actor.userData;
+  const {model,eyes,mouth,pose}=actor.userData;
   if (!model) return;
   for (const {bone,driver,basis,inverse,rest} of model.joints) {
     // Transform the existing pose into the corresponding mesh bone's resting axes.
@@ -111,9 +131,29 @@ export function updateAvatarPreset(actor) {
     bone.quaternion.copy(rest).multiply(jointDelta);
   }
   const blink=T.MathUtils.clamp((1-eyes[0].scale.y)*1.11,0,1);
-  const speaking=mouth.visible ? Math.min(.45,mouth.scale.y*10) : 0;
+  const speaking=mouth.visible ? Math.min(.65,mouth.scale.y*16) : 0;
+  const greeting=actor.userData.waveUntil>performance.now();
+  if (pose) {
+    model.bones.get('upperChest').rotation.set(-pose.breath,pose.twist,0);
+    model.bones.get('rightFoot').rotation.x=pose.ankle[0];
+    model.bones.get('leftFoot').rotation.x=pose.ankle[1];
+    const grip=pose.grip;
+    if (model.grip!==grip || model.greeting!==greeting) {
+      for (const {bone,axis,weight,sign} of model.fingers) {
+        bone.quaternion.setFromAxisAngle(axis,weight*(greeting&&sign<0?.035:grip));
+      }
+      model.grip=grip;
+      model.greeting=greeting;
+    }
+  }
   for (const mesh of model.expressions) {
-    mesh.morphTargetInfluences[mesh.morphTargetDictionary.AU_45_Blink]=blink;
-    mesh.morphTargetInfluences[mesh.morphTargetDictionary.AK_25_JawOpen]=speaking;
+    const weights=mesh.morphTargetInfluences,face=mesh.morphTargetDictionary;
+    weights[face.AU_45_Blink]=blink;
+    weights[face.AK_25_JawOpen]=speaking*.66;
+    weights[face.AU_12_LipCornerPuller]=greeting?.77:.41-speaking*.25;
+    weights[face.AU_06_CheekRaiser]=greeting?.34:.16;
+    weights[face.AU_02_OuterBrowRaiser]=(greeting?.32:.09)+speaking*.24;
+    weights[face.AU_41_LidDroop]=.11*(1-blink);
+    weights[face.AA_VI_13_O]=speaking*.35;
   }
 }

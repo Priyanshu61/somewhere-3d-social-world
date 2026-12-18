@@ -1,5 +1,5 @@
 import * as T from 'three';
-import {animateAvatar,turnToward} from './avatar-motion.js?v=shared-dining';
+import {animateAvatar,turnToward,reachPalm} from './avatar-motion.js?v=tailored';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
 const down = new T.Vector3(0,-1,0);
@@ -36,6 +36,9 @@ function reachHand({arm,elbow}, point, side) {
 
 function createMealPose(actor,held,style) {
   const {limbs,head,mouth,smile} = actor.userData;
+  const reach=(index,point)=>{
+    if (!reachPalm(actor,index,point.x,point.y,point.z)) reachHand(limbs[index],point,index?1:-1);
+  };
   return elapsed => {
     const phase = (elapsed % beat) / beat;
     const lift = smooth(.115,.36,phase) * (1-smooth(.56,.89,phase));
@@ -50,17 +53,25 @@ function createMealPose(actor,held,style) {
     head.rotation.x = (style==='sip' ? -.105 : .09)*lift;
     head.rotation.y *= 1-lift;
 
+    const preset=actor.userData.model?.preset;
+    const offsetY=preset==='man'?.086:preset==='woman'?.039:0;
+    const offsetZ=preset==='man'?-.026:preset==='woman'?-.089:0;
     if (style==='hands') {
       const center = new T.Vector3(0,1.36+.286*lift,.38-.103*lift);
-      reachHand(limbs[0],center.clone().add(new T.Vector3(-.106,-.02,0)),-1);
-      reachHand(limbs[1],center.clone().add(new T.Vector3(.106,-.02,0)),1);
+      center.y+=offsetY*.7*lift;
+      center.z+=offsetZ*lift;
+      reach(0,center.clone().add(new T.Vector3(-.106,-.02,0)));
+      reach(1,center.clone().add(new T.Vector3(.106,-.02,0)));
       held.position.copy(center);
       held.rotation.x = -.27*lift;
     } else {
       const hand = style==='sip' ?
         new T.Vector3(.26-.168*lift,1.29+.346*lift,.362-.091*lift) :
         new T.Vector3(.26-.14*lift,1.29+.396*lift,.362-.041*lift);
-      reachHand(limbs[1],hand,1);
+      hand.y+=offsetY*lift*(style==='sip'?1:.21);
+      hand.z+=offsetZ*lift;
+      if (preset && style==='fork') hand.z-=.057*lift;
+      reach(1,hand);
       held.position.copy(hand);
       held.position.x -= style==='sip'?.067:.025;
       held.position.y -= style==='sip'?.035:0;
