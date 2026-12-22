@@ -11,6 +11,7 @@ import {makeSky,makeHill,makeTerrainMaterial,makeVegetation} from './scenery.js?
 import {animateAvatar,turnToward} from './avatar-motion.js?v=tailored';
 import {buildParkBand,stageOffset} from './venue-life.js?v=tailored';
 import {buildDiningRoom} from './dining.js?v=tailored';
+import {addCafeSupport} from './cafe-support.js';
 import {diningMenus} from './cafe-menu.js?v=shared-dining';
 
 import {dressVillage} from './street-detail.js';
@@ -399,6 +400,10 @@ let jumpHeight=0, jumpSpeed=0, landing=0, pace=0, landedForAudio=false;
 
 const venueObjects={scene,box,cyl,sphere,mesh,sign,avatar,obstacle};
 const architecture=dressVillage({scene,box,cyl},roofs);
+addCafeSupport({
+  scene,box,mesh,camera,canvas:renderer.domElement,cafe:destinations.cafe,
+  canOpen:()=>currentVenue()==='cafe' && !menuOpen()
+});
 const frontiers=buildFrontiers(venueObjects);
 const villageBounds={minX:-60,maxX:60,minZ:-60,maxZ:60};
 const {realmAt}=frontiers;

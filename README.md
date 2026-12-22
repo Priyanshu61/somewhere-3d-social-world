@@ -30,6 +30,12 @@ No account or installation is required. Choose a nickname, create a room, send i
 
 If you enjoy the project, star the repository and share the [live app](https://somewhere-guest-world.somewhere-free.workers.dev/) with someone you want to meet there.
 
+## Support Somewhere
+
+Tap the heart box on the Rawh Cafe counter or choose **Support Somewhere** on the guest screen, in My room, in Settings, or on the café menu. Scan the QR, copy the UPI ID, or open a UPI app on your phone. Choose the amount and check the recipient in your payment app. Donations are optional. Somewhere does not collect payment credentials, track transfers, or unlock features for donations.
+
+If you host your own copy, the donation box still points to the original creator. To change it, update the public UPI link in `#supportPay` in `public/index.html` and regenerate `public/assets/somewhere-upi.png` from the same URI. Decode the QR to confirm it matches the link before publishing.
+
 ## Explore beyond the village
 
 - Mark **Sea Beach**, **Hell**, or **Heaven** using the map or destination menu. Walk to the gateway and press **E**. Hell and Heaven have separate skies, terrain, and maps. Each destination has a return portal.

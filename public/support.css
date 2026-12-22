@@ -1,0 +1,154 @@
+/* Entry points sit inside the existing menus so the world stays unobstructed. */
+:is(#accountDialog,#roomDialog,#settings,#cafeMenu) [data-support] {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 42px;
+  margin: 16px 0 0;
+  padding: 10px 12px;
+  border: 1px solid #e9d7bc;
+  border-radius: 12px;
+  background: #fff4df;
+  color: #3a4d40;
+  font-size: 13px;
+  font-weight: 600;
+}
+[data-support]::before { content: '♥'; color: #c94f42; font: 20px/1 Georgia,serif; }
+:is(#accountDialog,#roomDialog,#settings,#cafeMenu) [data-support]:hover { background: #ffeac7; }
+#supportDialog {
+  width: min(398px,calc(100% - 24px));
+  max-width: calc(100% - 24px);
+  max-height: calc(100dvh - 24px);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 0;
+  border: 1px solid #fff;
+  border-radius: 24px;
+  background: #fbfbf4;
+  color: #193f34;
+  text-align: center;
+  box-shadow: 0 20px 90px #0b291f55;
+}
+#supportDialog::backdrop { background: #102c2466; backdrop-filter: blur(7px); }
+#supportDialog :focus-visible { outline: 3px solid #b16a24; outline-offset: 2px; }
+.support-landscape {
+  height: 106px;
+  background: #ead9b3 url('assets/support-village.svg') center bottom / cover no-repeat;
+}
+#supportClose {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border-radius: 50%;
+  background: #fffdf4e8;
+  color: #214639;
+  font: 24px/1 Arial,sans-serif;
+}
+.support-content { padding: 20px 24px 22px; }
+#supportTitle { font: bold 28px/1.12 Georgia,serif; letter-spacing: -.9px; margin: 0; }
+#supportIntro { font-size: 14px; line-height: 1.48; color: #475f55; margin: 9px auto 15px; max-width: 320px; }
+#supportPay {
+  display: none;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 46px;
+  background: #23624e;
+  color: white;
+  text-decoration: none;
+  border-radius: 12px;
+  font-size: 15px;
+  font-weight: 600;
+  margin-bottom: 15px;
+}
+#supportPay:hover { background: #164634; }
+#supportDialog figure { margin: 0; }
+#supportDialog img {
+  display: block;
+  width: min(205px,100%);
+  height: auto;
+  margin: auto;
+  outline: 1px solid #d9e2d7;
+  border-radius: 14px;
+  image-rendering: pixelated;
+}
+#supportDialog figcaption { margin: 9px 0 16px; font-size: 13px; font-weight: 600; }
+.support-address {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  border: 1px solid #cedccb;
+  background: #f0f5e9;
+  padding: 8px 8px 8px 12px;
+  border-radius: 13px;
+}
+.support-address label { flex: 1; min-width: 0; font-weight: bold; font-size: 10px; letter-spacing: 1.3px; text-align: left; color: #506d5d; }
+#supportId {
+  display: block;
+  font: 500 14px/1.6 Arial,sans-serif;
+  letter-spacing: normal;
+  user-select: all;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  color: #153f33;
+  background: transparent;
+}
+#supportCopy {
+  padding: 0 12px;
+  min-height: 40px;
+  min-width: 68px;
+  color: #fff;
+  background: #23624e;
+  border-radius: 9px;
+  font-size: 13px;
+  font-weight: 600;
+}
+#supportCopy:hover { background: #164634; }
+#supportNote { font-size: 12px; line-height: 1.5; margin: 12px auto 0; max-width: 305px; color: #526a5c; }
+@media (any-pointer:coarse), (max-width:700px) {
+  #supportPay { display: flex; }
+  #supportDialog img { width: 164px; }
+}
+@media (max-height:690px), (max-width:380px) {
+  .support-content { padding: 14px; }
+  .support-landscape { height: 84px; background-size: 100% 100%; }
+  #supportTitle { font-size: 25px; }
+  #supportIntro { font-size: 13px; margin: 6px auto 12px; }
+  #supportDialog figcaption { margin: 7px 0 12px; }
+}
+@media (max-width:355px) {
+  .support-address { padding: 6px 6px 6px 9px; gap: 5px; }
+  #supportCopy { min-width: 59px; padding: 0 6px; }
+  #supportId { font-size: 13px; }
+}
+@media (max-height:595px) {
+  .support-content { padding-block: 10px; }
+  #supportIntro { margin-block: 5px 8px; }
+  #supportPay { margin-bottom: 9px; min-height: 42px; }
+  #supportNote { margin-top: 6px; }
+  #supportDialog figcaption { margin: 6px 0 8px; }
+}
+@media (max-height:510px) {
+  .support-landscape { display: none; }
+  #supportTitle { margin-inline: 36px; font-size: 22px; }
+  #supportClose { background: #e7efe1; }
+}
+@media (min-width:540px) and (max-height:510px) {
+  #supportDialog { width: min(576px,calc(100% - 24px)); }
+  .support-content {
+    display: grid;
+    grid-template-columns: 180px 1fr;
+    column-gap: 16px;
+    padding: 20px 18px 16px;
+  }
+  #supportDialog figure { grid-column: 1; grid-row: 1 / 6; align-self: center; }
+  #supportTitle { text-align: left; margin: 0 32px 0 0; }
+  #supportIntro { margin: 8px 0 12px; text-align: left; }
+  #supportDialog img { max-width: 164px; }
+}
